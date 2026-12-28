@@ -28,7 +28,7 @@ jobs:
       - run: cargo test --workspace --all-features --locked
       - run: cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
       # Each backend on its own builds and passes the library tests.
-      - run: cargo test -p signet --locked --no-default-features --features rustcrypto,sign --lib
+      - run: cargo test -p signet --locked --no-default-features --features rustcrypto,sign,keyfile,legacy-sshsig,test-util --lib --test negative --test chain
       - run: cargo build -p signet --locked
 
   msrv:

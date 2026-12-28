@@ -341,15 +341,23 @@ impl Trust {
     /// those means the caller must reload the chain.
     pub(crate) fn check_policy_current(&self, state: &Locked) -> Result<()> {
         let pin_path = self.trust_dir.join(PIN_FILE);
+        perms::root_owned_file(&pin_path, self.checks)?;
         let pin = parse_pin(&read_capped(&pin_path, MAX_PIN, "pin")?)?;
         if pin != self.pin {
             return Err(Error::PolicyChanged(pin.0));
         }
-        let next = self.policy.version.saturating_add(1);
+        // Any policy file for a later version means reload. A directory that
+        // can't be read is an error, never "nothing new".
         let pdir = self.trust_dir.join(POLICIES_DIR);
-        for name in [format!("{next}.toml"), format!("{next}.toml.signet")] {
-            if std::fs::symlink_metadata(pdir.join(&name)).is_ok() {
-                return Err(Error::PolicyChanged(next));
+        for entry in std::fs::read_dir(&pdir).map_err(io(&pdir))? {
+            let entry = entry.map_err(io(&pdir))?;
+            let name = entry.file_name();
+            let v = match classify(&name.to_string_lossy()) {
+                Some(PolicyFile::Toml(v) | PolicyFile::Envelope(v)) => v,
+                None => return terr(format!("unexpected file in {}", pdir.display())),
+            };
+            if v > self.policy.version {
+                return Err(Error::PolicyChanged(v));
             }
         }
         match state.records.policy.get(&self.policy.namespace) {
@@ -383,7 +391,8 @@ impl Trust {
     }
 }
 
-/// Root-only: drop a namespace's records (format.md 6.3).
+/// Recovery: drop a namespace's records (format.md 6.3). Run as the
+/// service's user, as part of root's recovery ceremony.
 pub fn reset_namespace(state_dir: &Path, namespace: &Name) -> Result<()> {
     let mut s = Locked::open(state_dir)?;
     s.records.policy.remove(namespace);

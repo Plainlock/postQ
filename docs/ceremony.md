@@ -191,8 +191,9 @@ Each later change gets a higher `--generation`.
    ```
 3. Install `2.toml.signet` first, then `2.toml`, into the policies directory.
 4. Move the pin to version 2 (`signet policy check 2.toml` prints the line).
-   Running verifiers stop accepting old signatures as soon as `2.toml`
-   appears.
+   Running verifiers stop accepting old signatures as soon as either new
+   file appears; a fresh load fails until both are in place, so install them
+   back to back.
 5. Re-sign every payload under the new policy.
 
 ## 9. If a key is lost or stolen

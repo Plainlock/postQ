@@ -7,6 +7,7 @@
 //! - Wycheproof Ed25519 vectors through signet's strict Ed25519 rules.
 //! - Both ML-DSA backends agree in both directions on random messages.
 
+#![cfg(all(feature = "aws-lc", feature = "rustcrypto"))]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -281,4 +282,15 @@ fn wycheproof_ed25519_strict() {
         }
     }
     assert!(n > 100, "ran {n}");
+}
+
+/// The vector file is the one reviewed; a change to it must be deliberate.
+#[test]
+fn vector_file_is_the_reviewed_copy() {
+    use sha2::{Digest, Sha256};
+    let h = Sha256::digest(include_bytes!("data/rfc10073.json"));
+    assert_eq!(
+        signet::wire::hex(&h),
+        "55b219f80442f531de89bd9e7048b6e8c9fd235b0b46a9f133bd5f61bc5ae430"
+    );
 }

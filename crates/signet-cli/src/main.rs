@@ -446,6 +446,7 @@ fn sign(args: &[String]) -> R<()> {
             expiry,
         )?)
     };
+    signet::verify::check_existing_signatures(&env, &[&policy])?;
     let role = policy
         .signer(&signer)
         .map_or("not in this policy", |s| s.role.as_str());
@@ -505,6 +506,7 @@ fn sign_policy(args: &[String]) -> R<()> {
     } else {
         Envelope::new(want)
     };
+    signet::verify::check_existing_signatures(&env, &[&cur, &new])?;
     let key_of = cur
         .signer(&signer)
         .or_else(|| new.signer(&signer))

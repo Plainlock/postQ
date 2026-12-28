@@ -81,10 +81,16 @@ pub(crate) fn nofollow() -> i32 {
 /// `lstat` (a trailing slash), and `.`/`..` components that make the walk
 /// above check different directories than the ones used.
 fn plain_path(path: &Path) -> Result<()> {
-    use std::path::Component;
-    let s = path.as_os_str().as_encoded_bytes();
-    if s.len() > 1 && s.ends_with(b"/") {
-        return Err(perm_err(path, "must not end with a slash"));
+    use std::path::{Component, PathBuf};
+    // `components()` silently drops a trailing `.`, trailing slashes and
+    // repeated slashes, so compare the bytes with the normalised form: any
+    // difference is refused.
+    let normal: PathBuf = path.components().collect();
+    if normal.as_os_str() != path.as_os_str() {
+        return Err(perm_err(
+            path,
+            "must be written plainly: no trailing slash, no //, no . components",
+        ));
     }
     if path
         .components()

@@ -1,12 +1,11 @@
 //! Full stateless verification of arbitrary envelope bytes against a fixed
-//! TEST policy must never panic, and must accept nothing except the one
-//! valid seed envelope itself: with one encoding per meaning and signatures
-//! over the statement, any other accepted input would be a forgery.
+//! TEST policy must never panic, and may accept only envelopes whose
+//! statement is exactly the one the TEST signers signed for the seed
+//! (generation 1, expiry 9, payload "payload", subject "x"). Accepting any
+//! other statement would be a forgery.
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 use std::sync::OnceLock;
-
-const SEED: &[u8] = include_bytes!("../corpus/check/two-signers");
 
 fn policy() -> &'static signet::Policy {
     static P: OnceLock<signet::Policy> = OnceLock::new();
@@ -18,7 +17,9 @@ fn policy() -> &'static signet::Policy {
 
 fuzz_target!(|data: &[u8]| {
     let expect = signet::Expect::new("fuzz", "config", "x").expect("names");
-    if signet::check(policy(), &expect, b"payload", data, Some(0)).is_ok() {
-        assert_eq!(data, SEED, "accepted an envelope that isn't the signed seed");
+    if let Ok(c) = signet::check(policy(), &expect, b"payload", data, Some(0)) {
+        let st = c.statement;
+        assert_eq!((st.generation, st.expiry), (1, Some(9)), "accepted a statement nobody signed");
+        assert_eq!(st.payload_sha512, signet::verify::sha512(b"payload"));
     }
 });

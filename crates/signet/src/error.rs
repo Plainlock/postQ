@@ -77,7 +77,9 @@ pub enum Error {
     PolicyRollback { got: u64, have: u64 },
     #[error("the state records a different policy for version {0}")]
     PolicySwapped(u64),
-    #[error("the recorded policy moved on to version {0}; reload the trust chain")]
+    #[error(
+        "the trusted policy has changed (pin, a policy file for version {0}, or the recorded policy); reload the trust chain"
+    )]
     PolicyChanged(u64),
 
     // ---- state ----

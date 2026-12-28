@@ -119,6 +119,14 @@ pub(crate) fn require_roles(verified: &[&Signer], roles: &[Role]) -> Result<()> 
     Ok(())
 }
 
+/// Verify every signature already in an envelope, looking each signer up in
+/// the given policies in order (for policy updates: current, then new).
+/// Used by signing tools so a planted bad entry is caught before more
+/// signatures are added.
+pub fn check_existing_signatures(env: &Envelope, policies: &[&Policy]) -> Result<()> {
+    verify_entries(env, |id| policies.iter().find_map(|p| p.signer(id))).map(|_| ())
+}
+
 /// format.md section 7 steps 1 to 7, with no state. Use it to check a file
 /// before signing or shipping it; to accept a file, use `Trust::open`.
 pub fn check(

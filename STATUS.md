@@ -33,6 +33,16 @@ produced it. Times are UTC.
   envelope, zeroised key buffer; stdin confirmation written down as a
   limit), C11 (composite vector checked by hand on the RustCrypto backend;
   vector provenance written down).
+- Second code review of those fixes (`docs/reviews/code-review-2.md`): six
+  closed outright; then fixed N1 (any path that differs from its normalised
+  form is refused, closing the trailing `/.` bypass), N2 and N3 (a running
+  verifier lists the policies directory under the lock: any later version
+  or an unreadable directory stops it), N4 (pin type and owner checked on
+  re-read), N5 (docs and error text), N6 (the CLI verifies existing
+  signatures before adding one), and C11 (the RustCrypto-only build runs the
+  negative and chain tests in CI; the vector file's SHA-256 is pinned in a
+  test). Still by path, not by opened descriptor (C8): written down; every
+  ancestor is root-owned, so only root can swap a path.
 - `cargo deny check`: advisories, bans, licences, sources ok. Duplicate
   versions of the RustCrypto 0.10/0.11 families (sha2, digest) come from
   `ml-dsa`; warnings only.

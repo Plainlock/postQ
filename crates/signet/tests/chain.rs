@@ -270,6 +270,18 @@ fn a_new_policy_file_stops_a_running_verifier_before_anyone_reloads() {
         trust.open(&expect(), CONFIG.to_vec(), &env, None),
         Err(Error::PolicyChanged(2))
     ));
+    // So does any later version, not only the next one.
+    std::fs::remove_file(t.join(POLICIES_DIR).join("2.toml")).unwrap();
+    std::fs::write(t.join(POLICIES_DIR).join("3.toml"), v2()).unwrap();
+    assert!(matches!(
+        trust.open(&expect(), CONFIG.to_vec(), &env, None),
+        Err(Error::PolicyChanged(3))
+    ));
+    std::fs::rename(
+        t.join(POLICIES_DIR).join("3.toml"),
+        t.join(POLICIES_DIR).join("2.toml"),
+    )
+    .unwrap();
     // A moved pin does the same.
     std::fs::remove_file(t.join(POLICIES_DIR).join("2.toml")).unwrap();
     std::fs::write(t.join(PIN_FILE), signet::render_pin(1, &[0; 32])).unwrap();
@@ -286,6 +298,16 @@ fn trailing_slash_and_dot_dot_paths_are_refused() {
     let slash = std::path::PathBuf::from(format!("{}/", t.display()));
     assert!(matches!(
         Trust::load_for_tests(&slash, &s),
+        Err(Error::Permissions { .. })
+    ));
+    let dot = std::path::PathBuf::from(format!("{}/.", t.display()));
+    assert!(matches!(
+        Trust::load_for_tests(&dot, &s),
+        Err(Error::Permissions { .. })
+    ));
+    let double = std::path::PathBuf::from(t.display().to_string().replacen("/trust", "//trust", 1));
+    assert!(matches!(
+        Trust::load_for_tests(&double, &s),
         Err(Error::Permissions { .. })
     ));
     let dots = t.join("..").join("trust");
