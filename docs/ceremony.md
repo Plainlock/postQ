@@ -144,12 +144,15 @@ root and not group- or world-writable; signet refuses to load otherwise.
 ## 6. Create the state (Dell, as the service user)
 
 ```sh
-install -d -o countersign -g countersign -m 0700 /var/lib/countersign/signet
-sudo -u countersign signet state init /var/lib/countersign/signet
+sudo countersign-admin signet-init
 ```
 
-Run every `signet state` command as the service user, never as root:
-root-owned state files would stop the service.
+Countersign runs as a systemd dynamic user, so the state must be created
+through `countersign-admin`, which runs in the same sandbox as the timer.
+Never create it with `signet state init` as root: root-owned state files
+would stop the service. For Shepherd, the equivalent is
+`sudo -u shepherd-watch shepherd-watch init-state --config /etc/shepherd/watch.toml`
+(Shepherd's `packaging/README.md`).
 
 ## 7. Sign a payload
 
@@ -158,7 +161,7 @@ root-owned state files would stop the service.
    ```sh
    signet sign --policy /etc/signet/countersign/policies/1.toml \
      --key /run/credentials/<unit>/signet-checker --signer checker \
-     --payload config.toml --type config --subject config.dell \
+     --payload config.toml --type config --subject config \
      --generation 1 --yes
    ```
 2. Copy `config.toml`, `config.toml.signet` and `1.toml` to the Mac.
@@ -166,7 +169,7 @@ root-owned state files would stop the service.
    ```sh
    shasum -a 512 config.toml
    ~/bin/signet sign --policy 1.toml --key ~/signet/mac.key --signer mac \
-     --payload config.toml --type config --subject config.dell
+     --payload config.toml --type config --subject config
    ```
    It prints what you're signing. Compare its payload hash with the
    `shasum` line, then type the first 8 characters when asked.
@@ -175,7 +178,7 @@ root-owned state files would stop the service.
    ```sh
    signet verify --policy /etc/signet/countersign/policies/1.toml \
      --payload config.toml --envelope config.toml.signet \
-     --namespace countersign --type config --subject config.dell
+     --namespace countersign --type config --subject config
    ```
 
 Each later change gets a higher `--generation`.
