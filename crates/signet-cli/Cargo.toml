@@ -1,0 +1,25 @@
+[package]
+name = "signet-cli"
+description = "Command-line signer and verifier for signet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "signet"
+path = "src/main.rs"
+
+[features]
+default = ["aws-lc"]
+aws-lc = ["signet/aws-lc"]
+rustcrypto = ["signet/rustcrypto"]
+legacy-sshsig = ["signet/legacy-sshsig"]
+
+[dependencies]
+signet = { path = "../signet", default-features = false, features = ["keyfile"] }
+rpassword = "7"
+
+[lints]
+workspace = true

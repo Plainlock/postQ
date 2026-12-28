@@ -1,0 +1,51 @@
+[package]
+name = "signet"
+description = "Hybrid Ed25519 + ML-DSA-65 (RFC 10073) signatures under a k-of-n policy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[features]
+default = ["aws-lc"]
+# ML-DSA backends. Verification uses aws-lc when it is enabled, otherwise
+# RustCrypto. Tests enable both and cross-check them.
+aws-lc = ["dep:aws-lc-rs"]
+rustcrypto = ["dep:ml-dsa"]
+# Producing signatures and generating keys (verifiers don't need it).
+sign = ["dep:getrandom"]
+# Passphrase-encrypted key files (the CLI uses this).
+keyfile = ["sign", "dep:argon2", "dep:chacha20poly1305"]
+# Accept Ed25519 OpenSSH signatures for listed bytes until a date (format.md 9).
+legacy-sshsig = []
+# Test helpers for crates that use signet: TEST keys, fixture layout, and
+# Trust::load_for_tests (skips ownership checks). Enable only in
+# dev-dependencies.
+test-util = ["sign"]
+
+[dependencies]
+sha2 = "0.10"
+ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys", "alloc", "unstable"], optional = true }
+ml-dsa = { version = "=0.1.3", default-features = false, features = ["alloc", "zeroize"], optional = true }
+serde = { version = "1", features = ["derive"] }
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+base64 = "0.22"
+thiserror = "2"
+zeroize = "1"
+getrandom = { version = "0.3", optional = true }
+argon2 = { version = "0.5", default-features = false, features = ["alloc", "zeroize"], optional = true }
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"], optional = true }
+
+[dev-dependencies]
+signet = { path = ".", default-features = false, features = ["aws-lc", "rustcrypto", "sign", "keyfile", "legacy-sshsig", "test-util"] }
+wycheproof = { version = "0.7", default-features = false, features = ["eddsa", "mldsa_sign", "mldsa_verify"] }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+base64 = "0.22"
+sha2 = "0.10"
+
+[lints]
+workspace = true

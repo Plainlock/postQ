@@ -152,9 +152,9 @@ envelope :=
 
 ## 5. Policy
 
-A policy is a UTF-8 TOML 1.0 file without a byte-order mark. Its identity is
+A policy is a UTF-8 TOML 1.1.0 file without a byte-order mark. Its identity is
 `policy_id = SHA-256(file bytes)`; whitespace and comments count. A reader
-rejects files over 262,144 bytes before parsing, and rejects anything TOML 1.0
+rejects files over 262,144 bytes before parsing, and rejects anything TOML 1.1.0
 does not allow. Integers must be non-negative and fit in 63 bits. Arrays of
 tables may be written as `[[signer]]` blocks or as inline tables; they mean
 the same.
