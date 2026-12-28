@@ -54,7 +54,11 @@ pub fn sign(seed: &[u8; SEED_LEN], msg: &[u8], ctx: &[u8]) -> Option<Vec<u8>> {
 
 /// Which backend `verify` and `sign` use in this build.
 pub const fn backend() -> &'static str {
-    if cfg!(feature = "aws-lc") { "aws-lc" } else { "rustcrypto" }
+    if cfg!(feature = "aws-lc") {
+        "aws-lc"
+    } else {
+        "rustcrypto"
+    }
 }
 
 #[cfg(feature = "aws-lc")]
@@ -67,8 +71,12 @@ pub mod awslc {
         if pk.len() != super::PK_LEN || sig.len() != super::SIG_LEN {
             return false;
         }
-        let Ok(parsed) = ParsedPublicKey::new(&ML_DSA_65, pk) else { return false };
-        let Ok(v) = PqdsaVerifier::new(&parsed) else { return false };
+        let Ok(parsed) = ParsedPublicKey::new(&ML_DSA_65, pk) else {
+            return false;
+        };
+        let Ok(v) = PqdsaVerifier::new(&parsed) else {
+            return false;
+        };
         v.verify_with_context(msg, ctx, sig).is_ok()
     }
 
@@ -90,9 +98,13 @@ pub mod rustcrypto {
     use ml_dsa::{EncodedVerifyingKey, MlDsa65, Seed, Signature, SigningKey, VerifyingKey};
 
     pub fn verify(pk: &[u8], msg: &[u8], ctx: &[u8], sig: &[u8]) -> bool {
-        let Ok(enc) = EncodedVerifyingKey::<MlDsa65>::try_from(pk) else { return false };
+        let Ok(enc) = EncodedVerifyingKey::<MlDsa65>::try_from(pk) else {
+            return false;
+        };
         let vk = VerifyingKey::<MlDsa65>::decode(&enc);
-        let Ok(sig) = Signature::<MlDsa65>::try_from(sig) else { return false };
+        let Ok(sig) = Signature::<MlDsa65>::try_from(sig) else {
+            return false;
+        };
         vk.verify_with_context(msg, ctx, &sig)
     }
 

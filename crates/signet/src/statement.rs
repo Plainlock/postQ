@@ -70,13 +70,26 @@ impl Statement {
             _ => return malformed("statement", "has_expiry must be 0 or 1"),
         };
         r.finish()?;
-        Ok(Statement { namespace, payload_type, subject, payload_len, payload_sha512, generation, policy_id, expiry })
+        Ok(Statement {
+            namespace,
+            payload_type,
+            subject,
+            payload_len,
+            payload_sha512,
+            generation,
+            policy_id,
+            expiry,
+        })
     }
 
     /// A statement must not be signed for a generation above 2^63 - 1; the
     /// decoder enforces that, and signers check it with this.
     pub fn check_generation(g: u64) -> Result<()> {
-        if g > i64::MAX as u64 { malformed("statement", "generation above 2^63 - 1") } else { Ok(()) }
+        if g > i64::MAX as u64 {
+            malformed("statement", "generation above 2^63 - 1")
+        } else {
+            Ok(())
+        }
     }
 }
 

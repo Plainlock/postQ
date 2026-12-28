@@ -35,6 +35,7 @@ toml = { version = "1", default-features = false, features = ["parse", "serde", 
 base64 = "0.22"
 thiserror = "2"
 zeroize = "1"
+rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
 getrandom = { version = "0.3", optional = true }
 argon2 = { version = "0.5", default-features = false, features = ["alloc", "zeroize"], optional = true }
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"], optional = true }

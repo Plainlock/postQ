@@ -43,12 +43,17 @@ impl Verified {
 #[derive(Debug)]
 pub struct Trust {
     policy: Policy,
+    trust_dir: PathBuf,
+    pin: (u64, [u8; 32]),
     state_dir: PathBuf,
     checks: Checks,
 }
 
 fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
-    move |source| Error::Io { path: path.to_path_buf(), source }
+    move |source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    }
 }
 
 pub(crate) fn read_capped(path: &Path, max: u64, what: &'static str) -> Result<Vec<u8>> {
@@ -56,7 +61,11 @@ pub(crate) fn read_capped(path: &Path, max: u64, what: &'static str) -> Result<V
     let mut b = Vec::new();
     f.take(max + 1).read_to_end(&mut b).map_err(io(path))?;
     if b.len() as u64 > max {
-        return Err(Error::TooLarge { what, got: b.len() as u64, max });
+        return Err(Error::TooLarge {
+            what,
+            got: b.len() as u64,
+            max,
+        });
     }
     Ok(b)
 }
@@ -68,12 +77,17 @@ fn terr<T>(msg: impl Into<String>) -> Result<T> {
 /// Parse `signet-pin-v1 <version> <sha256-hex>\n`.
 pub fn parse_pin(b: &[u8]) -> Result<(u64, [u8; 32])> {
     let text = std::str::from_utf8(b).map_err(|_| Error::Trust("pin isn't UTF-8".into()))?;
-    let Some(line) = text.strip_suffix('\n') else { return terr("pin must end with one newline") };
+    let Some(line) = text.strip_suffix('\n') else {
+        return terr("pin must end with one newline");
+    };
     let f: Vec<&str> = line.split(' ').collect();
     match f.as_slice() {
         ["signet-pin-v1", v, h] if !line.contains('\r') && !line.contains('\n') => {
-            let v = parse_dec(v).filter(|v| *v >= 1).ok_or_else(|| Error::Trust("pin: bad version".into()))?;
-            let h = unhex::<32>(h).ok_or_else(|| Error::Trust("pin: bad hash (64 lowercase hex digits)".into()))?;
+            let v = parse_dec(v)
+                .filter(|v| *v >= 1)
+                .ok_or_else(|| Error::Trust("pin: bad version".into()))?;
+            let h = unhex::<32>(h)
+                .ok_or_else(|| Error::Trust("pin: bad hash (64 lowercase hex digits)".into()))?;
             Ok((v, h))
         }
         _ => terr("pin must be exactly `signet-pin-v1 <version> <sha256-hex>`"),
@@ -101,15 +115,26 @@ fn classify(name: &str) -> Option<PolicyFile> {
 }
 
 /// format.md 6.2 step 2: check one link from `p` to `n`.
-pub(crate) fn check_link(p: &Policy, n: &Policy, n_bytes: &[u8], env_bytes: &[u8], v: u64) -> Result<()> {
+pub(crate) fn check_link(
+    p: &Policy,
+    n: &Policy,
+    n_bytes: &[u8],
+    env_bytes: &[u8],
+    v: u64,
+) -> Result<()> {
     if n.version != v || n.namespace != p.namespace {
-        return terr(format!("policy {v}: version or namespace doesn't match the chain"));
+        return terr(format!(
+            "policy {v}: version or namespace doesn't match the chain"
+        ));
     }
     for s in &n.signers {
         if let Some(old) = p.signer(&s.id)
             && old.key != s.key
         {
-            return terr(format!("policy {v}: signer {} changes key; a new key needs a new id", s.id));
+            return terr(format!(
+                "policy {v}: signer {} changes key; a new key needs a new id",
+                s.id
+            ));
         }
     }
     let env = Envelope::decode(env_bytes)?;
@@ -121,7 +146,9 @@ pub(crate) fn check_link(p: &Policy, n: &Policy, n_bytes: &[u8], env_bytes: &[u8
         || st.policy_id != p.id
         || st.expiry.is_some()
     {
-        return terr(format!("policy {v}: its envelope's statement doesn't describe this link"));
+        return terr(format!(
+            "policy {v}: its envelope's statement doesn't describe this link"
+        ));
     }
     check_payload_hash(st, n_bytes)?;
     // Each entry verifies under the one key its id has in P or N.
@@ -136,7 +163,9 @@ pub(crate) fn check_link(p: &Policy, n: &Policy, n_bytes: &[u8], env_bytes: &[u8
                 pol.policy_threshold
             ));
         }
-        require_roles(set, &[Role::Human]).map_err(|_| Error::Trust(format!("policy {v}: no human signer of the {which} policy")))?;
+        require_roles(set, &[Role::Human]).map_err(|_| {
+            Error::Trust(format!("policy {v}: no human signer of the {which} policy"))
+        })?;
     }
     Ok(())
 }
@@ -158,7 +187,7 @@ impl Trust {
     pub(crate) fn load_with(trust_dir: &Path, state_dir: &Path, checks: Checks) -> Result<Trust> {
         perms::root_owned_chain(trust_dir, checks)?;
         let pin_path = trust_dir.join(PIN_FILE);
-        perms::root_owned(&pin_path, checks)?;
+        perms::root_owned_file(&pin_path, checks)?;
         let (pin_v, pin_hash) = parse_pin(&read_capped(&pin_path, MAX_PIN, "pin")?)?;
 
         let pdir = trust_dir.join(POLICIES_DIR);
@@ -178,7 +207,7 @@ impl Trust {
 
         let read_policy = |v: u64| -> Result<Vec<u8>> {
             let p = pdir.join(format!("{v}.toml"));
-            perms::root_owned(&p, checks)?;
+            perms::root_owned_file(&p, checks)?;
             read_capped(&p, crate::policy::MAX_FILE as u64, "policy")
         };
 
@@ -196,7 +225,7 @@ impl Trust {
             let n_bytes = read_policy(next)?;
             let n = Policy::parse(&n_bytes)?;
             let ep = pdir.join(format!("{next}.toml.signet"));
-            perms::root_owned(&ep, checks)?;
+            perms::root_owned_file(&ep, checks)?;
             let env_bytes = read_capped(&ep, envelope::MAX_FILE as u64, "envelope")?;
             check_link(&p, &n, &n_bytes, &env_bytes, next)?;
             p = n;
@@ -205,21 +234,39 @@ impl Trust {
         // Step 3: nothing above the final version. Files below the pin, and
         // the pinned version's own envelope, are history and ignored.
         if let Some(stray) = tomls.iter().chain(envs.iter()).find(|x| **x > v) {
-            return terr(format!("policy files for version {stray} exist but the chain ends at {v}"));
+            return terr(format!(
+                "policy files for version {stray} exist but the chain ends at {v}"
+            ));
         }
 
         // Step 4.
         let mut state = Locked::open_with(state_dir, checks)?;
         match state.records.policy.get(&p.namespace) {
-            Some((have, _)) if *have > p.version => return Err(Error::PolicyRollback { got: p.version, have: *have }),
-            Some((have, id)) if *have == p.version && *id != p.id => return Err(Error::PolicySwapped(p.version)),
+            Some((have, _)) if *have > p.version => {
+                return Err(Error::PolicyRollback {
+                    got: p.version,
+                    have: *have,
+                });
+            }
+            Some((have, id)) if *have == p.version && *id != p.id => {
+                return Err(Error::PolicySwapped(p.version));
+            }
             Some((have, _)) if *have == p.version => {}
             _ => {
-                state.records.policy.insert(p.namespace.clone(), (p.version, p.id));
+                state
+                    .records
+                    .policy
+                    .insert(p.namespace.clone(), (p.version, p.id));
                 state.save()?;
             }
         }
-        Ok(Trust { policy: p, state_dir: state_dir.to_path_buf(), checks })
+        Ok(Trust {
+            policy: p,
+            trust_dir: trust_dir.to_path_buf(),
+            pin: (pin_v, pin_hash),
+            state_dir: state_dir.to_path_buf(),
+            checks,
+        })
     }
 
     pub fn policy(&self) -> &Policy {
@@ -229,20 +276,38 @@ impl Trust {
     /// The single entry point for accepting a payload: format.md section 7
     /// in full. Returns the payload only if every check passed and the new
     /// generation is saved.
-    pub fn open(&self, expect: &Expect, payload: Vec<u8>, envelope: &[u8], now: Option<u64>) -> Result<Verified> {
+    pub fn open(
+        &self,
+        expect: &Expect,
+        payload: Vec<u8>,
+        envelope: &[u8],
+        now: Option<u64>,
+    ) -> Result<Verified> {
         let checked = verify::check(&self.policy, expect, &payload, envelope, now)?;
         let st = &checked.statement;
         let mut state = Locked::open_with(&self.state_dir, self.checks)?;
         self.check_policy_current(&state)?;
-        let key = (st.namespace.clone(), st.payload_type.clone(), st.subject.clone());
+        let key = (
+            st.namespace.clone(),
+            st.payload_type.clone(),
+            st.subject.clone(),
+        );
         match state.records.generation.get(&key) {
-            Some((g, _)) if st.generation < *g => return Err(Error::Rollback { got: st.generation, have: *g }),
+            Some((g, _)) if st.generation < *g => {
+                return Err(Error::Rollback {
+                    got: st.generation,
+                    have: *g,
+                });
+            }
             Some((g, h)) if st.generation == *g && *h != st.payload_sha512 => {
                 return Err(Error::GenerationReused(st.generation));
             }
             Some((g, _)) if st.generation == *g => {}
             _ => {
-                state.records.generation.insert(key, (st.generation, st.payload_sha512));
+                state
+                    .records
+                    .generation
+                    .insert(key, (st.generation, st.payload_sha512));
                 state.save()?;
             }
         }
@@ -271,11 +336,28 @@ impl Trust {
         self.open(expect, payload, &envelope, now)
     }
 
+    /// Under the state lock: the pin hasn't moved, no newer policy file has
+    /// appeared, and the state's policy record is still this policy. Any of
+    /// those means the caller must reload the chain.
     pub(crate) fn check_policy_current(&self, state: &Locked) -> Result<()> {
+        let pin_path = self.trust_dir.join(PIN_FILE);
+        let pin = parse_pin(&read_capped(&pin_path, MAX_PIN, "pin")?)?;
+        if pin != self.pin {
+            return Err(Error::PolicyChanged(pin.0));
+        }
+        let next = self.policy.version.saturating_add(1);
+        let pdir = self.trust_dir.join(POLICIES_DIR);
+        for name in [format!("{next}.toml"), format!("{next}.toml.signet")] {
+            if std::fs::symlink_metadata(pdir.join(&name)).is_ok() {
+                return Err(Error::PolicyChanged(next));
+            }
+        }
         match state.records.policy.get(&self.policy.namespace) {
             Some((v, id)) if *v == self.policy.version && *id == self.policy.id => Ok(()),
             Some((v, _)) => Err(Error::PolicyChanged(*v)),
-            None => Err(Error::State("the state has no policy record; load the trust chain first".into())),
+            None => Err(Error::State(
+                "the state has no policy record; load the trust chain first".into(),
+            )),
         }
     }
 

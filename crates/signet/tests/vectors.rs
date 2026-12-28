@@ -7,7 +7,12 @@
 //! - Wycheproof Ed25519 vectors through signet's strict Ed25519 rules.
 //! - Both ML-DSA backends agree in both directions on random messages.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -43,12 +48,20 @@ fn rfc() -> File {
 #[test]
 fn rfc10073_composite_vectors() {
     let f = rfc();
-    let c = f.tests.iter().find(|c| c.tc_id == "id-MLDSA65-Ed25519-SHA512").unwrap();
+    let c = f
+        .tests
+        .iter()
+        .find(|c| c.tc_id == "id-MLDSA65-Ed25519-SHA512")
+        .unwrap();
     let (m, ctx) = (d(&f.m), d(&f.ctx));
     let sk = SecretKey::from_bytes(&d(&c.sk)).unwrap();
     // Our key derivation gives the published public key (both backends are
     // covered by the separate rustcrypto check below).
-    assert_eq!(sk.public_key().unwrap().as_bytes().as_slice(), d(&c.pk).as_slice(), "pk from sk");
+    assert_eq!(
+        sk.public_key().unwrap().as_bytes().as_slice(),
+        d(&c.pk).as_slice(),
+        "pk from sk"
+    );
     let pk = PublicKey::from_bytes(&d(&c.pk)).unwrap();
     assert!(pk.verify(&m, b"", &d(&c.s)), "s");
     assert!(pk.verify(&m, &ctx, &d(&c.s_with_context)), "sWithContext");
@@ -69,8 +82,46 @@ fn rfc10073_composite_vectors() {
 
     // The RustCrypto backend derives the same ML-DSA public key from the seed.
     let seed: [u8; 32] = d(&c.sk)[..32].try_into().unwrap();
-    assert_eq!(rustcrypto::public_from_seed(&seed).unwrap(), d(&c.pk)[..1952]);
+    assert_eq!(
+        rustcrypto::public_from_seed(&seed).unwrap(),
+        d(&c.pk)[..1952]
+    );
     assert_eq!(awslc::public_from_seed(&seed).unwrap(), d(&c.pk)[..1952]);
+}
+
+/// The composite construction end to end on the RustCrypto backend alone:
+/// build M' by hand from RFC 10073 and check each half separately.
+#[test]
+fn rfc10073_composite_vector_rustcrypto_by_hand() {
+    use sha2::{Digest, Sha512};
+    let f = rfc();
+    let c = f
+        .tests
+        .iter()
+        .find(|c| c.tc_id == "id-MLDSA65-Ed25519-SHA512")
+        .unwrap();
+    let (m, ctx, pk, s) = (d(&f.m), d(&f.ctx), d(&c.pk), d(&c.s_with_context));
+    let mut mp = b"CompositeAlgorithmSignatures2025".to_vec();
+    mp.extend_from_slice(b"COMPSIG-MLDSA65-Ed25519-SHA512");
+    mp.push(ctx.len() as u8);
+    mp.extend_from_slice(&ctx);
+    mp.extend_from_slice(&Sha512::digest(&m));
+    assert!(rustcrypto::verify(
+        &pk[..1952],
+        &mp,
+        b"COMPSIG-MLDSA65-Ed25519-SHA512",
+        &s[..3309]
+    ));
+    let ed: [u8; 32] = pk[1952..].try_into().unwrap();
+    assert!(ed25519_verify_strict(
+        &ed25519_public(&ed).unwrap(),
+        &mp,
+        &s[3309..]
+    ));
+    assert_eq!(
+        signet::scheme::message_representative(&m, &ctx).unwrap(),
+        mp
+    );
 }
 
 #[test]
@@ -81,8 +132,16 @@ fn rfc10073_plain_mldsa65_vector_both_backends() {
     let (pk, s, sc) = (d(&c.pk), d(&c.s), d(&c.s_with_context));
     let seed: [u8; 32] = d(&c.sk).try_into().unwrap();
     for (name, pub_from_seed, verify) in [
-        ("aws-lc", awslc::public_from_seed as fn(&[u8; 32]) -> Option<Vec<u8>>, awslc::verify as fn(&[u8], &[u8], &[u8], &[u8]) -> bool),
-        ("rustcrypto", rustcrypto::public_from_seed, rustcrypto::verify),
+        (
+            "aws-lc",
+            awslc::public_from_seed as fn(&[u8; 32]) -> Option<Vec<u8>>,
+            awslc::verify as fn(&[u8], &[u8], &[u8], &[u8]) -> bool,
+        ),
+        (
+            "rustcrypto",
+            rustcrypto::public_from_seed,
+            rustcrypto::verify,
+        ),
     ] {
         assert_eq!(pub_from_seed(&seed).unwrap(), pk, "{name}: pk from seed");
         assert!(verify(&pk, &m, b"", &s), "{name}: s");
@@ -98,14 +157,21 @@ fn wycheproof_mldsa65_verify_both_backends() {
     use wycheproof::mldsa_verify::{TestName, TestSet};
     let set = TestSet::load(TestName::MlDsa65Verify).unwrap();
     let mut n = 0;
-    for (name, verify) in [("aws-lc", awslc::verify as Verify), ("rustcrypto", rustcrypto::verify as Verify)] {
+    for (name, verify) in [
+        ("aws-lc", awslc::verify as Verify),
+        ("rustcrypto", rustcrypto::verify as Verify),
+    ] {
         for g in &set.test_groups {
             for t in &g.tests {
                 let ctx = t.ctx.as_ref().map(|c| c.to_vec()).unwrap_or_default();
                 let got = verify(&g.pubkey, &t.msg, &ctx, &t.sig);
                 match t.result {
-                    TestResult::Valid => assert!(got, "{name} tc {} ({}) should verify", t.tc_id, t.comment),
-                    TestResult::Invalid => assert!(!got, "{name} tc {} ({}) should fail", t.tc_id, t.comment),
+                    TestResult::Valid => {
+                        assert!(got, "{name} tc {} ({}) should verify", t.tc_id, t.comment)
+                    }
+                    TestResult::Invalid => {
+                        assert!(!got, "{name} tc {} ({}) should fail", t.tc_id, t.comment)
+                    }
                     TestResult::Acceptable => {}
                 }
                 n += 1;
@@ -121,19 +187,40 @@ fn wycheproof_mldsa65_seeded_signing_kat() {
     let set = TestSet::load(TestName::MlDsa65SignSeed).unwrap();
     let mut checked = 0;
     for g in &set.test_groups {
-        let Some(seed) = g.privseed.as_ref() else { continue };
-        let Ok(seed) = <[u8; 32]>::try_from(&seed[..]) else { continue };
-        let Some(pk) = g.pubkey.as_ref() else { continue };
-        assert_eq!(awslc::public_from_seed(&seed).unwrap(), pk.to_vec(), "aws-lc keygen");
-        assert_eq!(rustcrypto::public_from_seed(&seed).unwrap(), pk.to_vec(), "rustcrypto keygen");
+        let Some(seed) = g.privseed.as_ref() else {
+            continue;
+        };
+        let Ok(seed) = <[u8; 32]>::try_from(&seed[..]) else {
+            continue;
+        };
+        let Some(pk) = g.pubkey.as_ref() else {
+            continue;
+        };
+        assert_eq!(
+            awslc::public_from_seed(&seed).unwrap(),
+            pk.to_vec(),
+            "aws-lc keygen"
+        );
+        assert_eq!(
+            rustcrypto::public_from_seed(&seed).unwrap(),
+            pk.to_vec(),
+            "rustcrypto keygen"
+        );
         for t in &g.tests {
             // Deterministic vectors (no rnd, message given, valid): the
             // RustCrypto backend signs deterministically and must match
             // byte for byte. Every valid signature must verify on both.
-            let (Some(msg), TestResult::Valid) = (t.msg.as_ref(), t.result) else { continue };
+            let (Some(msg), TestResult::Valid) = (t.msg.as_ref(), t.result) else {
+                continue;
+            };
             let ctx = t.ctx.as_ref().map(|c| c.to_vec()).unwrap_or_default();
             if t.rnd.is_none() && t.mu.is_none() {
-                assert_eq!(rustcrypto::sign(&seed, msg, &ctx).unwrap(), t.sig.to_vec(), "tc {} deterministic KAT", t.tc_id);
+                assert_eq!(
+                    rustcrypto::sign(&seed, msg, &ctx).unwrap(),
+                    t.sig.to_vec(),
+                    "tc {} deterministic KAT",
+                    t.tc_id
+                );
             }
             assert!(awslc::verify(pk, msg, &ctx, &t.sig), "tc {}", t.tc_id);
             assert!(rustcrypto::verify(pk, msg, &ctx, &t.sig), "tc {}", t.tc_id);
@@ -157,8 +244,14 @@ fn backends_agree_both_directions() {
         assert_eq!(pk_a, pk_r);
         let sa = awslc::sign(&seed, &msg, ctx).unwrap();
         let sr = rustcrypto::sign(&seed, &msg, ctx).unwrap();
-        assert!(rustcrypto::verify(&pk_a, &msg, ctx, &sa), "aws-lc -> rustcrypto, {i}");
-        assert!(awslc::verify(&pk_r, &msg, ctx, &sr), "rustcrypto -> aws-lc, {i}");
+        assert!(
+            rustcrypto::verify(&pk_a, &msg, ctx, &sa),
+            "aws-lc -> rustcrypto, {i}"
+        );
+        assert!(
+            awslc::verify(&pk_r, &msg, ctx, &sr),
+            "rustcrypto -> aws-lc, {i}"
+        );
         let mut bad = sa.clone();
         bad[i as usize] ^= 0x40;
         assert!(!rustcrypto::verify(&pk_a, &msg, ctx, &bad));
@@ -175,7 +268,10 @@ fn wycheproof_ed25519_strict() {
         let key: [u8; 32] = g.key.pk[..].try_into().unwrap();
         let vk = ed25519_public(&key);
         for t in &g.tests {
-            let got = vk.as_ref().map(|vk| ed25519_verify_strict(vk, &t.msg, &t.sig)).unwrap_or(false);
+            let got = vk
+                .as_ref()
+                .map(|vk| ed25519_verify_strict(vk, &t.msg, &t.sig))
+                .unwrap_or(false);
             match t.result {
                 TestResult::Valid => assert!(got, "tc {} ({}) should verify", t.tc_id, t.comment),
                 TestResult::Invalid => assert!(!got, "tc {} ({}) should fail", t.tc_id, t.comment),

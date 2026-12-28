@@ -155,7 +155,9 @@ envelope :=
 A policy is a UTF-8 TOML 1.1.0 file without a byte-order mark. Its identity is
 `policy_id = SHA-256(file bytes)`; whitespace and comments count. A reader
 rejects files over 262,144 bytes before parsing, and rejects anything TOML 1.1.0
-does not allow. Integers must be non-negative and fit in 63 bits. Arrays of
+does not allow. (A TOML 1.0 parser rejects a few 1.1 forms, such as
+newlines inside inline tables; a second implementation must parse 1.1.)
+Integers must be non-negative and fit in 63 bits. Arrays of
 tables may be written as `[[signer]]` blocks or as inline tables; they mean
 the same.
 
@@ -303,7 +305,9 @@ the pin, not only the state, bounds how far back anyone can go.
 If a bad policy version was installed (for example the human key and one
 other were compromised), root on the verifying host removes the policies
 directory, writes a new first policy with a version higher than any bad one,
-pins it, and runs `signet state reset <namespace>`, which drops the
+pins it, and runs `signet state reset <state_dir> <namespace>` as the
+service's user (never as root, which would leave root-owned state the
+service can't use), which drops the
 namespace's `policy`, `gen` and `legacy-closed` records (a compromised quorum
 may also have pushed generations up to freeze a payload type). Every payload
 in the namespace then needs a fresh signature under the new policy. This is a
@@ -322,9 +326,10 @@ subject, the payload bytes, the envelope bytes, the locked state, and a clock
 In this order, stopping at the first failure:
 
 1. Envelope size cap, then decode the envelope (section 4).
-2. `namespace`, `payload_type` and `subject` equal the expected values. The
-   payload type is declared in `P` and is not `signet-policy` (policies are
-   only accepted through section 6).
+2. `namespace`, `payload_type` and `subject` equal the expected values, and
+   the expected namespace is `P.namespace`. The payload type is declared in
+   `P` and is not `signet-policy` (policies are only accepted through
+   section 6).
 3. `policy_id = id(P)`.
 4. If `has_expiry = 1`: a clock is required, and `now < expiry`.
 5. `payload_len` equals the payload's length and `payload_sha512` its SHA-512.
@@ -360,12 +365,13 @@ one space:
 
 ```
 signet-state-v1
-policy <namespace> <version> <policy-sha256-hex>
+policy <namespace> <version >= 1> <policy-sha256-hex>
 gen <namespace> <payload_type> <subject> <generation> <sha512-hex>
 legacy-closed <namespace> <payload_type> <subject>
 ```
 
-Numbers are decimal without leading zeros; hex is lowercase. Lines after the
+Numbers are decimal without leading zeros, at most 2^63 - 1; hex is
+lowercase. Lines after the
 first may come in any order. An unknown line, a malformed line or two lines
 for the same key reject the state, and with it every verification, until a
 human fixes it.
@@ -398,11 +404,13 @@ accepts only when all of these hold:
 3. the state has no `gen` record and no `legacy-closed` record for this
    `(namespace, payload_type, subject)`;
 4. the `[[legacy_sshsig.allow]]` entry for this payload type and subject
+   (the section must have at least one entry; each entry's SSHSIG
+   `namespace` is 1 to 255 printable ASCII characters)
    (at most one entry per pair; a second rejects the policy) has a
    `payload_sha512` equal to the payload's SHA-512;
 5. the signature file is a strict armoured SSHSIG (OpenSSH PROTOCOL.sshsig):
-   the exact BEGIN and END lines, base64 lines of at most 76 characters, LF or
-   CRLF line ends, nothing before or after but one optional final line end,
+   the exact BEGIN and END lines, base64 lines of at most 76 characters, each
+   line ending in LF or CRLF (they may differ from line to line), nothing before or after but one optional final line end,
    strict base64; magic `SSHSIG`, version 1; public key type exactly
    `ssh-ed25519`; `reserved` empty; hash `sha256` or `sha512`; namespace equal
    to the entry's `namespace`; signature type exactly `ssh-ed25519`; and the

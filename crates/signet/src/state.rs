@@ -44,20 +44,30 @@ impl Records {
                 return serr(format!("line {line_no}: no trailing newline"));
             };
             let f: Vec<&str> = line.split(' ').collect();
-            let name = |s: &str| Name::new(s).map_err(|_| Error::State(format!("line {line_no}: bad identifier")));
+            let name = |s: &str| {
+                Name::new(s).map_err(|_| Error::State(format!("line {line_no}: bad identifier")))
+            };
             let dup = || Error::State(format!("line {line_no}: duplicate record"));
             match f.as_slice() {
                 ["policy", ns, v, id] => {
-                    let v = parse_dec(v).ok_or_else(|| Error::State(format!("line {line_no}: bad version")))?;
-                    let id = unhex::<32>(id).ok_or_else(|| Error::State(format!("line {line_no}: bad policy id")))?;
+                    let v = parse_dec(v)
+                        .filter(|v| *v >= 1)
+                        .ok_or_else(|| Error::State(format!("line {line_no}: bad version")))?;
+                    let id = unhex::<32>(id)
+                        .ok_or_else(|| Error::State(format!("line {line_no}: bad policy id")))?;
                     if r.policy.insert(name(ns)?, (v, id)).is_some() {
                         return Err(dup());
                     }
                 }
                 ["gen", ns, t, s, g, h] => {
-                    let g = parse_dec(g).ok_or_else(|| Error::State(format!("line {line_no}: bad generation")))?;
-                    let h = unhex::<64>(h).ok_or_else(|| Error::State(format!("line {line_no}: bad hash")))?;
-                    if r.generation.insert((name(ns)?, name(t)?, name(s)?), (g, h)).is_some() {
+                    let g = parse_dec(g)
+                        .ok_or_else(|| Error::State(format!("line {line_no}: bad generation")))?;
+                    let h = unhex::<64>(h)
+                        .ok_or_else(|| Error::State(format!("line {line_no}: bad hash")))?;
+                    if r.generation
+                        .insert((name(ns)?, name(t)?, name(s)?), (g, h))
+                        .is_some()
+                    {
                         return Err(dup());
                     }
                 }
@@ -97,7 +107,10 @@ pub struct Locked {
 }
 
 fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
-    move |source| Error::Io { path: path.to_path_buf(), source }
+    move |source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    }
 }
 
 fn open_lock(dir: &Path, checks: Checks) -> Result<File> {
@@ -109,7 +122,7 @@ fn open_lock(dir: &Path, checks: Checks) -> Result<File> {
         .create(true)
         .truncate(false)
         .mode(0o600)
-        .custom_flags(nofollow())
+        .custom_flags(perms::nofollow())
         .open(&lp)
         .map_err(io(&lp))?;
     perms::self_owned(&lp, checks)?;
@@ -120,16 +133,12 @@ fn open_lock(dir: &Path, checks: Checks) -> Result<File> {
             Err(std::fs::TryLockError::WouldBlock) if start.elapsed() < LOCK_WAIT => {
                 std::thread::sleep(Duration::from_millis(50));
             }
-            Err(std::fs::TryLockError::WouldBlock) => return serr("another process holds the state lock"),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return serr("another process holds the state lock");
+            }
             Err(std::fs::TryLockError::Error(e)) => return Err(io(&lp)(e)),
         }
     }
-}
-
-/// O_NOFOLLOW, so a symlink planted as the lock or state file isn't followed.
-fn nofollow() -> i32 {
-    // Linux and macOS both define O_NOFOLLOW; the values differ.
-    if cfg!(target_os = "linux") { 0o400_000 } else { 0x0100 }
 }
 
 impl Locked {
@@ -154,7 +163,11 @@ impl Locked {
     pub(crate) fn open_with(dir: &Path, checks: Checks) -> Result<Locked> {
         let lock = open_lock(dir, checks)?;
         let sp = dir.join(STATE_FILE);
-        let f = match OpenOptions::new().read(true).custom_flags(nofollow()).open(&sp) {
+        let f = match OpenOptions::new()
+            .read(true)
+            .custom_flags(perms::nofollow())
+            .open(&sp)
+        {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return serr(format!(
@@ -167,13 +180,24 @@ impl Locked {
         perms::self_owned(&sp, checks)?;
         let len = f.metadata().map_err(io(&sp))?.len();
         if len > MAX_STATE {
-            return Err(Error::TooLarge { what: "state", got: len, max: MAX_STATE });
+            return Err(Error::TooLarge {
+                what: "state",
+                got: len,
+                max: MAX_STATE,
+            });
         }
         let mut text = String::new();
         use std::io::Read;
-        (&f).take(MAX_STATE).read_to_string(&mut text).map_err(io(&sp))?;
+        (&f).take(MAX_STATE)
+            .read_to_string(&mut text)
+            .map_err(io(&sp))?;
         let records = Records::parse(&text)?;
-        Ok(Locked { dir: dir.to_path_buf(), _lock: lock, records, checks })
+        Ok(Locked {
+            dir: dir.to_path_buf(),
+            _lock: lock,
+            records,
+            checks,
+        })
     }
 
     pub fn save(&self) -> Result<()> {
@@ -193,14 +217,16 @@ fn write_atomic(dir: &Path, text: &str) -> Result<()> {
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .custom_flags(nofollow())
+            .custom_flags(perms::nofollow())
             .open(&tmp)
             .map_err(io(&tmp))?;
         f.write_all(text.as_bytes()).map_err(io(&tmp))?;
         f.sync_all().map_err(io(&tmp))?;
     }
     std::fs::rename(&tmp, &sp).map_err(io(&sp))?;
-    File::open(dir).and_then(|d| d.sync_all()).map_err(io(dir))?;
+    File::open(dir)
+        .and_then(|d| d.sync_all())
+        .map_err(io(dir))?;
     Ok(())
 }
 
@@ -217,8 +243,12 @@ mod tests {
     fn roundtrip() {
         let mut r = Records::default();
         r.policy.insert(n("countersign"), (3, [1; 32]));
-        r.generation.insert((n("countersign"), n("config"), n("config.dell")), (7, [2; 64]));
-        r.legacy_closed.insert((n("countersign"), n("config"), n("config.dell")));
+        r.generation.insert(
+            (n("countersign"), n("config"), n("config.dell")),
+            (7, [2; 64]),
+        );
+        r.legacy_closed
+            .insert((n("countersign"), n("config"), n("config.dell")));
         assert_eq!(Records::parse(&r.render()).unwrap(), r);
     }
 
@@ -231,7 +261,11 @@ mod tests {
             format!("{h}policy ns 01 {}\n", "00".repeat(32)),
             format!("{h}policy ns 1 {}\n", "AA".repeat(32)),
             format!("{h}policy ns 1 {}", "00".repeat(32)),
-            format!("{h}policy ns 1 {}\npolicy ns 2 {}\n", "00".repeat(32), "00".repeat(32)),
+            format!(
+                "{h}policy ns 1 {}\npolicy ns 2 {}\n",
+                "00".repeat(32),
+                "00".repeat(32)
+            ),
             format!("{h}gen ns t s 1 {}\n", "00".repeat(63)),
             format!("{h}frobnicate\n"),
             format!("{h}policy  ns 1 {}\n", "00".repeat(32)),
@@ -244,7 +278,10 @@ mod tests {
     #[test]
     fn missing_state_is_an_error_and_init_once() {
         let d = TempDir::new("state");
-        assert!(matches!(Locked::open_with(d.path(), Checks::SkipOwnership), Err(Error::State(_))));
+        assert!(matches!(
+            Locked::open_with(d.path(), Checks::SkipOwnership),
+            Err(Error::State(_))
+        ));
         Locked::init_with(d.path(), Checks::SkipOwnership).unwrap();
         assert!(Locked::init_with(d.path(), Checks::SkipOwnership).is_err());
         let mut l = Locked::open_with(d.path(), Checks::SkipOwnership).unwrap();

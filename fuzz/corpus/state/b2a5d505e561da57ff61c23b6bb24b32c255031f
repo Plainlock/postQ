@@ -1,0 +1,4 @@
+signet-state-v1
+policy fuzzcdc 1 aba2abababababababababababababababababababababababababababababab
+gen fuzz config x 3 cdcdcdcdddccdccdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdc0000000000000000000000000000000000000000000000000000000000000000d
+l x

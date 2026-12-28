@@ -2,7 +2,12 @@
 //! `test-util`). Every key here comes from a fixed, public seed and is named
 //! TEST: never use one for anything real.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
 use std::path::{Path, PathBuf};
 
@@ -94,8 +99,15 @@ mod signing {
         expiry: Option<u64>,
         signers: &[(&str, u32)],
     ) -> Vec<u8> {
-        let st = statement_for(policy, &Name::new(payload_type).unwrap(), &Name::new(subject).unwrap(), payload, generation, expiry)
-            .unwrap();
+        let st = statement_for(
+            policy,
+            &Name::new(payload_type).unwrap(),
+            &Name::new(subject).unwrap(),
+            payload,
+            generation,
+            expiry,
+        )
+        .unwrap();
         sign_statement(st, signers)
     }
 
@@ -134,13 +146,29 @@ mod signing {
         std::fs::create_dir_all(trust.join(crate::trust::POLICIES_DIR)).unwrap();
         std::fs::create_dir_all(&state).unwrap();
         for (v, toml, env) in policies {
-            std::fs::write(trust.join(crate::trust::POLICIES_DIR).join(format!("{v}.toml")), toml).unwrap();
+            std::fs::write(
+                trust
+                    .join(crate::trust::POLICIES_DIR)
+                    .join(format!("{v}.toml")),
+                toml,
+            )
+            .unwrap();
             if let Some(e) = env {
-                std::fs::write(trust.join(crate::trust::POLICIES_DIR).join(format!("{v}.toml.signet")), e).unwrap();
+                std::fs::write(
+                    trust
+                        .join(crate::trust::POLICIES_DIR)
+                        .join(format!("{v}.toml.signet")),
+                    e,
+                )
+                .unwrap();
             }
         }
         let (v, first, _) = &policies[0];
-        std::fs::write(trust.join(crate::trust::PIN_FILE), crate::trust::render_pin(*v, &Policy::id_of(first))).unwrap();
+        std::fs::write(
+            trust.join(crate::trust::PIN_FILE),
+            crate::trust::render_pin(*v, &Policy::id_of(first)),
+        )
+        .unwrap();
         crate::state::Locked::init_with(&state, crate::perms::Checks::SkipOwnership).unwrap();
         (trust, state)
     }

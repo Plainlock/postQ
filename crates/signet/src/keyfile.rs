@@ -28,7 +28,8 @@ fn derive(pass: &[u8], salt: &[u8; 16], m: u32, t: u32, p: u32) -> Result<Zeroiz
     if !(65_536..=1_048_576).contains(&m) || !(1..=16).contains(&t) || !(1..=8).contains(&p) {
         return kerr("Argon2 parameters out of range");
     }
-    let params = Params::new(m, t, p, Some(32)).map_err(|e| Error::KeyFile(format!("Argon2 parameters: {e}")))?;
+    let params = Params::new(m, t, p, Some(32))
+        .map_err(|e| Error::KeyFile(format!("Argon2 parameters: {e}")))?;
     let mut key = Zeroizing::new([0u8; 32]);
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
         .hash_password_into(pass, salt, &mut key[..])
@@ -54,9 +55,16 @@ pub fn seal(sk: &SecretKey, passphrase: &[u8], m: u32, t: u32, p: u32) -> Result
     out.extend_from_slice(&p.to_be_bytes());
     out.extend_from_slice(&salt);
     out.extend_from_slice(&nonce);
-    let cipher = XChaCha20Poly1305::new_from_slice(&key[..]).map_err(|_| Error::KeyFile("cipher key".into()))?;
+    let cipher = XChaCha20Poly1305::new_from_slice(&key[..])
+        .map_err(|_| Error::KeyFile("cipher key".into()))?;
     let ct = cipher
-        .encrypt(XNonce::from_slice(&nonce), Payload { msg: sk.as_bytes(), aad: &out })
+        .encrypt(
+            XNonce::from_slice(&nonce),
+            Payload {
+                msg: sk.as_bytes(),
+                aad: &out,
+            },
+        )
         .map_err(|_| Error::KeyFile("encryption failed".into()))?;
     out.extend_from_slice(&ct);
     Ok(out)
@@ -83,20 +91,35 @@ pub fn open_sealed(file: &[u8], passphrase: &[u8]) -> Result<SecretKey> {
     }
     let (header, ct) = file.split_at(HEADER_LEN);
     let u32_at = |i: usize| -> Result<u32> {
-        let b = header.get(i..i + 4).ok_or_else(|| Error::KeyFile("truncated".into()))?;
+        let b = header
+            .get(i..i + 4)
+            .ok_or_else(|| Error::KeyFile("truncated".into()))?;
         let mut a = [0u8; 4];
         a.copy_from_slice(b);
         Ok(u32::from_be_bytes(a))
     };
     let (m, t, p) = (u32_at(14)?, u32_at(18)?, u32_at(22)?);
     let mut salt = [0u8; 16];
-    salt.copy_from_slice(header.get(26..42).ok_or_else(|| Error::KeyFile("truncated".into()))?);
-    let nonce = header.get(42..66).ok_or_else(|| Error::KeyFile("truncated".into()))?;
+    salt.copy_from_slice(
+        header
+            .get(26..42)
+            .ok_or_else(|| Error::KeyFile("truncated".into()))?,
+    );
+    let nonce = header
+        .get(42..66)
+        .ok_or_else(|| Error::KeyFile("truncated".into()))?;
     let key = derive(passphrase, &salt, m, t, p)?;
-    let cipher = XChaCha20Poly1305::new_from_slice(&key[..]).map_err(|_| Error::KeyFile("cipher key".into()))?;
+    let cipher = XChaCha20Poly1305::new_from_slice(&key[..])
+        .map_err(|_| Error::KeyFile("cipher key".into()))?;
     let sk = Zeroizing::new(
         cipher
-            .decrypt(XNonce::from_slice(nonce), Payload { msg: ct, aad: header })
+            .decrypt(
+                XNonce::from_slice(nonce),
+                Payload {
+                    msg: ct,
+                    aad: header,
+                },
+            )
             .map_err(|_| Error::KeyFile("wrong passphrase, or the file was changed".into()))?,
     );
     SecretKey::from_bytes(&sk)
@@ -120,7 +143,12 @@ mod tests {
         let sk = SecretKey::from_bytes(&[5u8; 64]).unwrap();
         let f = seal(&sk, b"correct horse battery", 65_536, 1, 1).unwrap();
         assert_eq!(f.len(), ENCRYPTED_LEN);
-        assert_eq!(open_sealed(&f, b"correct horse battery").unwrap().as_bytes(), sk.as_bytes());
+        assert_eq!(
+            open_sealed(&f, b"correct horse battery")
+                .unwrap()
+                .as_bytes(),
+            sk.as_bytes()
+        );
         assert!(open_sealed(&f, b"wrong horse battery!").is_err());
         // Any header change is caught by the AEAD.
         let mut g = f.clone();

@@ -29,43 +29,84 @@ fn lerr<T>(msg: impl Into<String>) -> Result<T> {
 /// payload_sha512, namespace, allowed_signer.
 pub(crate) type RawAllow = (String, String, String, String, String);
 
-pub(crate) fn parse_policy_section(policy: &Policy, until: String, allow: Vec<RawAllow>) -> Result<Legacy> {
-    let until_secs = parse_date(&until).ok_or_else(|| Error::Policy(format!("legacy_sshsig.until {until:?} isn't a real YYYY-MM-DD date")))?;
+pub(crate) fn parse_policy_section(
+    policy: &Policy,
+    until: String,
+    allow: Vec<RawAllow>,
+) -> Result<Legacy> {
+    let until_secs = parse_date(&until).ok_or_else(|| {
+        Error::Policy(format!(
+            "legacy_sshsig.until {until:?} isn't a real YYYY-MM-DD date"
+        ))
+    })?;
     let mut out = Vec::new();
     for (payload_type, subject, sha, namespace, allowed_signer) in allow {
         let payload_type = Name::new(&payload_type)?;
         let subject = Name::new(&subject)?;
         if policy.payload_rule(&payload_type).is_none() {
-            return Err(Error::Policy(format!("legacy_sshsig: payload type {payload_type} isn't declared")));
+            return Err(Error::Policy(format!(
+                "legacy_sshsig: payload type {payload_type} isn't declared"
+            )));
         }
-        if out.iter().any(|a: &LegacyAllow| a.payload_type == payload_type && a.subject == subject) {
-            return Err(Error::Policy(format!("legacy_sshsig: two entries for {payload_type} {subject}")));
+        if out
+            .iter()
+            .any(|a: &LegacyAllow| a.payload_type == payload_type && a.subject == subject)
+        {
+            return Err(Error::Policy(format!(
+                "legacy_sshsig: two entries for {payload_type} {subject}"
+            )));
         }
-        let payload_sha512 = unhex::<64>(&sha).ok_or_else(|| Error::Policy("legacy_sshsig: payload_sha512 must be 128 lowercase hex digits".into()))?;
-        if namespace.is_empty() || namespace.len() > 255 || !namespace.bytes().all(|c| c.is_ascii_graphic()) {
+        let payload_sha512 = unhex::<64>(&sha).ok_or_else(|| {
+            Error::Policy("legacy_sshsig: payload_sha512 must be 128 lowercase hex digits".into())
+        })?;
+        if namespace.is_empty()
+            || namespace.len() > 255
+            || !namespace.bytes().all(|c| c.is_ascii_graphic())
+        {
             return Err(Error::Policy("legacy_sshsig: bad SSHSIG namespace".into()));
         }
         let key = parse_allowed_signer(&allowed_signer)?;
-        out.push(LegacyAllow { payload_type, subject, payload_sha512, namespace, key });
+        out.push(LegacyAllow {
+            payload_type,
+            subject,
+            payload_sha512,
+            namespace,
+            key,
+        });
     }
     if out.is_empty() {
         return Err(Error::Policy("legacy_sshsig has no allow entries".into()));
     }
-    Ok(Legacy { until: until_secs, until_text: until, allow: out })
+    Ok(Legacy {
+        until: until_secs,
+        until_text: until,
+        allow: out,
+    })
 }
 
 /// `<principal> ssh-ed25519 <base64>`, nothing else.
 fn parse_allowed_signer(line: &str) -> Result<[u8; 32]> {
     let f: Vec<&str> = line.split(' ').collect();
     let [principal, kind, b64] = f.as_slice() else {
-        return Err(Error::Policy("legacy_sshsig: allowed_signer must be `<principal> ssh-ed25519 <base64>`".into()));
+        return Err(Error::Policy(
+            "legacy_sshsig: allowed_signer must be `<principal> ssh-ed25519 <base64>`".into(),
+        ));
     };
-    if principal.is_empty() || principal.contains('"') || principal.contains('=') || kind.as_bytes() != ED25519 {
+    if principal.is_empty()
+        || principal.contains('"')
+        || principal.contains('=')
+        || kind.as_bytes() != ED25519
+    {
         return Err(Error::Policy("legacy_sshsig: allowed_signer must be `<principal> ssh-ed25519 <base64>` with no options".into()));
     }
-    let blob = B64.decode(b64).map_err(|_| Error::Policy("legacy_sshsig: allowed_signer key isn't base64".into()))?;
-    let key = ed25519_blob(&blob).map_err(|_| Error::Policy("legacy_sshsig: allowed_signer isn't an ssh-ed25519 key".into()))?;
-    ed25519_public(&key).map_err(|e| Error::Policy(format!("legacy_sshsig: allowed_signer key: {e}")))?;
+    let blob = B64
+        .decode(b64)
+        .map_err(|_| Error::Policy("legacy_sshsig: allowed_signer key isn't base64".into()))?;
+    let key = ed25519_blob(&blob).map_err(|_| {
+        Error::Policy("legacy_sshsig: allowed_signer isn't an ssh-ed25519 key".into())
+    })?;
+    ed25519_public(&key)
+        .map_err(|e| Error::Policy(format!("legacy_sshsig: allowed_signer key: {e}")))?;
     Ok(key)
 }
 
@@ -97,7 +138,10 @@ fn ed25519_blob(blob: &[u8]) -> Result<[u8; 32]> {
     if r.string()? != ED25519 {
         return lerr("key type isn't ssh-ed25519");
     }
-    let k: [u8; 32] = r.string()?.try_into().map_err(|_| Error::Legacy("bad key length".into()))?;
+    let k: [u8; 32] = r
+        .string()?
+        .try_into()
+        .map_err(|_| Error::Legacy("bad key length".into()))?;
     if !r.0.is_empty() {
         return lerr("trailing bytes in key");
     }
@@ -115,9 +159,17 @@ fn dearmour(text: &str) -> Result<Vec<u8>> {
     if text.len() > MAX_ARMOUR {
         return lerr("signature file too large");
     }
-    let body = text.strip_suffix("\r\n").or_else(|| text.strip_suffix('\n')).unwrap_or(text);
-    let lines: Vec<&str> = body.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
-    let (Some(first), Some(last)) = (lines.first(), lines.last()) else { return lerr("empty signature file") };
+    let body = text
+        .strip_suffix("\r\n")
+        .or_else(|| text.strip_suffix('\n'))
+        .unwrap_or(text);
+    let lines: Vec<&str> = body
+        .split('\n')
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+        .collect();
+    let (Some(first), Some(last)) = (lines.first(), lines.last()) else {
+        return lerr("empty signature file");
+    };
     if *first != BEGIN || *last != END || lines.len() < 3 {
         return lerr("not an armoured SSH signature");
     }
@@ -128,11 +180,17 @@ fn dearmour(text: &str) -> Result<Vec<u8>> {
         }
         b64.push_str(l);
     }
-    B64.decode(b64.as_bytes()).map_err(|_| Error::Legacy("armour isn't strict base64".into()))
+    B64.decode(b64.as_bytes())
+        .map_err(|_| Error::Legacy("armour isn't strict base64".into()))
 }
 
 /// Check an SSHSIG over `message` for `namespace` by exactly `key`.
-pub(crate) fn verify_sshsig(message: &[u8], armoured: &str, namespace: &str, key: &[u8; 32]) -> Result<()> {
+pub(crate) fn verify_sshsig(
+    message: &[u8],
+    armoured: &str,
+    namespace: &str,
+    key: &[u8; 32],
+) -> Result<()> {
     let blob = dearmour(armoured)?;
     let mut r = R(&blob);
     if r.bytes(6)? != b"SSHSIG" {
@@ -153,7 +211,10 @@ pub(crate) fn verify_sshsig(message: &[u8], armoured: &str, namespace: &str, key
         return lerr("reserved field isn't empty");
     }
     if ns != namespace.as_bytes() {
-        return lerr(format!("signed for namespace {:?}, expected {namespace:?}", String::from_utf8_lossy(ns)));
+        return lerr(format!(
+            "signed for namespace {:?}, expected {namespace:?}",
+            String::from_utf8_lossy(ns)
+        ));
     }
     if &pk != key {
         return lerr("signed by a key the policy doesn't list for this file");
@@ -187,38 +248,60 @@ impl Trust {
     /// Accept a payload by its legacy SSHSIG (format.md section 9). Call this
     /// only when the `.signet` envelope is absent; never as a fallback after
     /// an envelope failed.
-    pub fn open_legacy(&self, expect: &Expect, payload: Vec<u8>, armoured: &str, now: u64) -> Result<Verified> {
+    pub fn open_legacy(
+        &self,
+        expect: &Expect,
+        payload: Vec<u8>,
+        armoured: &str,
+        now: u64,
+    ) -> Result<Verified> {
         let p = self.policy();
-        let Some(legacy) = &p.legacy else { return lerr("the policy has no [legacy_sshsig] section") };
+        let Some(legacy) = &p.legacy else {
+            return lerr("the policy has no [legacy_sshsig] section");
+        };
         if expect.namespace != p.namespace {
-            return Err(Error::WrongNamespace { got: p.namespace.to_string(), expected: expect.namespace.to_string() });
+            return Err(Error::WrongNamespace {
+                got: p.namespace.to_string(),
+                expected: expect.namespace.to_string(),
+            });
         }
-        let key = (expect.namespace.clone(), expect.payload_type.clone(), expect.subject.clone());
+        let key = (
+            expect.namespace.clone(),
+            expect.payload_type.clone(),
+            expect.subject.clone(),
+        );
         let mut state = Locked::open_with(self.state_dir(), self.checks())?;
         self.check_policy_current(&state)?;
         if state.records.legacy_closed.contains(&key) {
             return lerr("the legacy window for this file is closed");
         }
         if state.records.generation.contains_key(&key) {
-            return lerr("a signet envelope was already accepted for this file, so the legacy path is closed");
+            return lerr(
+                "a signet envelope was already accepted for this file, so the legacy path is closed",
+            );
         }
         if now >= legacy.until {
             state.records.legacy_closed.insert(key);
             state.save()?;
             return lerr(format!("the legacy window ended on {}", legacy.until_text));
         }
-        drop(state);
+        // The lock stays held until we return, so an envelope accepted
+        // concurrently can't land between this check and the answer.
         let entry = legacy
             .allow
             .iter()
             .find(|a| a.payload_type == expect.payload_type && a.subject == expect.subject)
-            .ok_or_else(|| Error::Legacy("the policy lists no legacy file for this type and subject".into()))?;
+            .ok_or_else(|| {
+                Error::Legacy("the policy lists no legacy file for this type and subject".into())
+            })?;
         let digest: [u8; 64] = Sha512::digest(&payload).into();
         if digest != entry.payload_sha512 {
             return lerr("these bytes aren't the file the policy lists");
         }
         verify_sshsig(&payload, armoured, &entry.namespace, &entry.key)?;
-        self.verified_legacy(payload, format!("legacy-{}", expect.payload_type))
+        let v = self.verified_legacy(payload, format!("legacy-{}", expect.payload_type));
+        drop(state);
+        v
     }
 }
 

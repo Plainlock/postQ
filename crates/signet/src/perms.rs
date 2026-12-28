@@ -15,11 +15,17 @@ pub(crate) enum Checks {
 }
 
 fn perm_err(path: &Path, why: impl Into<String>) -> Error {
-    Error::Permissions { path: path.to_path_buf(), why: why.into() }
+    Error::Permissions {
+        path: path.to_path_buf(),
+        why: why.into(),
+    }
 }
 
 fn meta(path: &Path) -> Result<std::fs::Metadata> {
-    std::fs::symlink_metadata(path).map_err(|source| Error::Io { path: path.to_path_buf(), source })
+    std::fs::symlink_metadata(path).map_err(|source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    })
 }
 
 fn check_mode(path: &Path, m: &std::fs::Metadata) -> Result<()> {
@@ -52,6 +58,7 @@ pub(crate) fn root_owned_chain(path: &Path, checks: Checks) -> Result<()> {
     if !path.is_absolute() {
         return Err(perm_err(path, "must be an absolute path"));
     }
+    plain_path(path)?;
     let mut p: Option<&Path> = Some(path);
     while let Some(dir) = p {
         root_owned(dir, checks)?;
@@ -60,24 +67,62 @@ pub(crate) fn root_owned_chain(path: &Path, checks: Checks) -> Result<()> {
     Ok(())
 }
 
-/// The effective user of this process. Linux: the owner of /proc/self.
-fn euid() -> Option<u32> {
-    if cfg!(target_os = "linux") { std::fs::metadata("/proc/self").ok().map(|m| m.uid()) } else { None }
+/// The effective user of this process.
+fn euid() -> u32 {
+    rustix::process::geteuid().as_raw()
+}
+
+/// O_NOFOLLOW for this platform.
+pub(crate) fn nofollow() -> i32 {
+    rustix::fs::OFlags::NOFOLLOW.bits() as i32
+}
+
+/// Reject paths whose last component could be resolved through a symlink by
+/// `lstat` (a trailing slash), and `.`/`..` components that make the walk
+/// above check different directories than the ones used.
+fn plain_path(path: &Path) -> Result<()> {
+    use std::path::Component;
+    let s = path.as_os_str().as_encoded_bytes();
+    if s.len() > 1 && s.ends_with(b"/") {
+        return Err(perm_err(path, "must not end with a slash"));
+    }
+    if path
+        .components()
+        .any(|c| matches!(c, Component::CurDir | Component::ParentDir))
+    {
+        return Err(perm_err(path, "must not contain . or .. components"));
+    }
+    Ok(())
+}
+
+/// A regular file owned by root, not group/world-writable.
+pub(crate) fn root_owned_file(path: &Path, checks: Checks) -> Result<()> {
+    plain_path(path)?;
+    root_owned(path, checks)?;
+    if !meta(path)?.file_type().is_file() {
+        return Err(perm_err(path, "is not a regular file"));
+    }
+    Ok(())
 }
 
 /// Owned by this process's effective user, not group/world-writable, not a
 /// symlink.
 pub(crate) fn self_owned(path: &Path, checks: Checks) -> Result<()> {
+    plain_path(path)?;
     let m = meta(path)?;
     if m.file_type().is_symlink() {
         return Err(perm_err(path, "is a symbolic link"));
     }
     if checks == Checks::Enforce {
         check_mode(path, &m)?;
-        if let Some(uid) = euid()
-            && m.uid() != uid
-        {
-            return Err(perm_err(path, format!("must be owned by the verifying user (uid {uid})")));
+        let uid = euid();
+        if m.uid() != uid {
+            return Err(perm_err(
+                path,
+                format!(
+                    "must be owned by the user running this (uid {uid}); run state commands as the service's user"
+                ),
+            ));
         }
     }
     Ok(())

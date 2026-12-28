@@ -26,7 +26,9 @@ impl Name {
         let Some(first) = b.first() else { return false };
         b.len() <= Self::MAX
             && (first.is_ascii_lowercase() || first.is_ascii_digit())
-            && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'.' | b'_' | b'-'))
+            && b.iter().all(|c| {
+                c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'.' | b'_' | b'-')
+            })
     }
 
     pub fn as_str(&self) -> &str {
@@ -118,10 +120,16 @@ impl<'a> Reader<'a> {
         }
         let b = self.bytes(n)?;
         if !Name::valid(b) {
-            return malformed(self.what, "identifier has a character outside a-z 0-9 . _ -");
+            return malformed(
+                self.what,
+                "identifier has a character outside a-z 0-9 . _ -",
+            );
         }
         // Valid names are ASCII, so this can't fail; map it anyway rather than unwrap.
-        let s = std::str::from_utf8(b).map_err(|_| Error::Malformed { what: self.what, why: "identifier" })?;
+        let s = std::str::from_utf8(b).map_err(|_| Error::Malformed {
+            what: self.what,
+            why: "identifier",
+        })?;
         Ok(Name(s.to_string()))
     }
 
@@ -133,7 +141,11 @@ impl<'a> Reader<'a> {
     }
 
     pub fn finish(self) -> Result<()> {
-        if self.buf.is_empty() { Ok(()) } else { malformed(self.what, "trailing bytes") }
+        if self.buf.is_empty() {
+            Ok(())
+        } else {
+            malformed(self.what, "trailing bytes")
+        }
     }
 }
 
@@ -175,7 +187,11 @@ pub fn unhex<const N: usize>(s: &str) -> Option<[u8; N]> {
 
 /// Decimal without leading zeros or signs, at most 2^63 - 1.
 pub(crate) fn parse_dec(s: &str) -> Option<u64> {
-    if s.is_empty() || s.len() > 19 || !s.bytes().all(|c| c.is_ascii_digit()) || (s.len() > 1 && s.starts_with('0')) {
+    if s.is_empty()
+        || s.len() > 19
+        || !s.bytes().all(|c| c.is_ascii_digit())
+        || (s.len() > 1 && s.starts_with('0'))
+    {
         return None;
     }
     let v: u64 = s.parse().ok()?;
@@ -188,10 +204,27 @@ mod tests {
 
     #[test]
     fn names() {
-        for ok in ["a", "0", "config.dell", "shepherd-rules", "a_b", &"x".repeat(64)] {
+        for ok in [
+            "a",
+            "0",
+            "config.dell",
+            "shepherd-rules",
+            "a_b",
+            &"x".repeat(64),
+        ] {
             assert!(Name::new(ok).is_ok(), "{ok}");
         }
-        for bad in ["", "-a", ".a", "_a", "A", "a b", "é", &"x".repeat(65), "a/b"] {
+        for bad in [
+            "",
+            "-a",
+            ".a",
+            "_a",
+            "A",
+            "a b",
+            "é",
+            &"x".repeat(65),
+            "a/b",
+        ] {
             assert!(Name::new(bad).is_err(), "{bad}");
         }
     }
@@ -219,7 +252,16 @@ mod tests {
     fn decimal() {
         assert_eq!(parse_dec("0"), Some(0));
         assert_eq!(parse_dec("42"), Some(42));
-        for bad in ["", "01", "+1", "-1", "1_0", "0x2", "9223372036854775808", " 1"] {
+        for bad in [
+            "",
+            "01",
+            "+1",
+            "-1",
+            "1_0",
+            "0x2",
+            "9223372036854775808",
+            " 1",
+        ] {
             assert_eq!(parse_dec(bad), None, "{bad}");
         }
         assert_eq!(parse_dec("9223372036854775807"), Some(i64::MAX as u64));

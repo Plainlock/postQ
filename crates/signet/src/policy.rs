@@ -27,7 +27,9 @@ impl Role {
             "human" => Ok(Role::Human),
             "checker" => Ok(Role::Checker),
             "reviewer" => Ok(Role::Reviewer),
-            other => Err(Error::Policy(format!("unknown role {other:?} (known: human, checker, reviewer)"))),
+            other => Err(Error::Policy(format!(
+                "unknown role {other:?} (known: human, checker, reviewer)"
+            ))),
         }
     }
 
@@ -167,20 +169,28 @@ impl Policy {
     /// Parse and check a policy file (format.md section 5).
     pub fn parse(bytes: &[u8]) -> Result<Policy> {
         if bytes.len() > MAX_FILE {
-            return Err(Error::TooLarge { what: "policy", got: bytes.len() as u64, max: MAX_FILE as u64 });
+            return Err(Error::TooLarge {
+                what: "policy",
+                got: bytes.len() as u64,
+                max: MAX_FILE as u64,
+            });
         }
         if bytes.starts_with(&[0xef, 0xbb, 0xbf]) {
             return perr("starts with a byte-order mark");
         }
         let text = std::str::from_utf8(bytes).map_err(|_| Error::Policy("not UTF-8".into()))?;
-        let raw: RawPolicy = toml::from_str(text).map_err(|e| Error::Policy(format!("TOML: {}", e.message())))?;
+        let raw: RawPolicy =
+            toml::from_str(text).map_err(|e| Error::Policy(format!("TOML: {}", e.message())))?;
 
         if raw.signet_policy != 1 {
-            return perr(format!("signet_policy must be 1, got {}", raw.signet_policy));
+            return perr(format!(
+                "signet_policy must be 1, got {}",
+                raw.signet_policy
+            ));
         }
         let namespace = Name::new(&raw.namespace)?;
         if raw.version == 0 || raw.version > i64::MAX as u64 {
-            return perr("version must be at least 1");
+            return perr("version must be 1 to 2^63 - 1");
         }
         let threshold = threshold_value(raw.threshold, 1, "threshold")?;
         let policy_threshold = threshold_value(raw.policy_threshold, 2, "policy_threshold")?;
@@ -200,17 +210,28 @@ impl Policy {
             if s.scheme != SCHEME_NAME {
                 return perr(format!("signer {id}: unknown scheme {:?}", s.scheme));
             }
-            let key_bytes = B64
-                .decode(s.public_key.as_bytes())
-                .map_err(|_| Error::Policy(format!("signer {id}: public_key isn't canonical base64")))?;
-            let key = PublicKey::from_bytes(&key_bytes).map_err(|e| Error::Policy(format!("signer {id}: {e}")))?;
+            let key_bytes = B64.decode(s.public_key.as_bytes()).map_err(|_| {
+                Error::Policy(format!("signer {id}: public_key isn't canonical base64"))
+            })?;
+            let key = PublicKey::from_bytes(&key_bytes)
+                .map_err(|e| Error::Policy(format!("signer {id}: {e}")))?;
             if !ml_halves.insert(key.mldsa_half().to_vec()) {
-                return perr(format!("signer {id}: its ML-DSA key is already used by another signer"));
+                return perr(format!(
+                    "signer {id}: its ML-DSA key is already used by another signer"
+                ));
             }
             if !ed_halves.insert(key.ed25519_half()) {
-                return perr(format!("signer {id}: its Ed25519 key is already used by another signer"));
+                return perr(format!(
+                    "signer {id}: its Ed25519 key is already used by another signer"
+                ));
             }
-            signers.push(Signer { id, role: Role::parse(&s.role)?, host: Name::new(&s.host)?, scheme: SCHEME_MLDSA65_ED25519, key });
+            signers.push(Signer {
+                id,
+                role: Role::parse(&s.role)?,
+                host: Name::new(&s.host)?,
+                scheme: SCHEME_MLDSA65_ED25519,
+                key,
+            });
         }
 
         if raw.payload.is_empty() {
@@ -234,14 +255,22 @@ impl Policy {
             for r in &p.require_roles {
                 let role = Role::parse(r)?;
                 if roles.contains(&role) {
-                    return perr(format!("payload type {payload_type}: role {r} listed twice"));
+                    return perr(format!(
+                        "payload type {payload_type}: role {r} listed twice"
+                    ));
                 }
                 if !signers.iter().any(|s| s.role == role) {
-                    return perr(format!("payload type {payload_type} requires role {r}, which no signer holds"));
+                    return perr(format!(
+                        "payload type {payload_type} requires role {r}, which no signer holds"
+                    ));
                 }
                 roles.push(role);
             }
-            payloads.push(PayloadRule { payload_type, threshold: t, require_roles: roles });
+            payloads.push(PayloadRule {
+                payload_type,
+                threshold: t,
+                require_roles: roles,
+            });
         }
 
         #[cfg_attr(not(feature = "legacy-sshsig"), allow(unused_mut))]
@@ -260,12 +289,21 @@ impl Policy {
 
         // Reachability (format.md section 5).
         let hosts: BTreeSet<&Name> = policy.signers.iter().map(|s| &s.host).collect();
-        let reachable = if policy.allow_same_host { policy.signers.len() } else { hosts.len() };
-        for (what, t) in std::iter::once(("threshold".to_string(), policy.threshold))
-            .chain(policy.payloads.iter().map(|p| (format!("threshold for {}", p.payload_type), p.threshold)))
-        {
+        let reachable = if policy.allow_same_host {
+            policy.signers.len()
+        } else {
+            hosts.len()
+        };
+        for (what, t) in std::iter::once(("threshold".to_string(), policy.threshold)).chain(
+            policy
+                .payloads
+                .iter()
+                .map(|p| (format!("threshold for {}", p.payload_type), p.threshold)),
+        ) {
             if t > reachable {
-                return perr(format!("{what} {t} can never be met: only {reachable} countable signers"));
+                return perr(format!(
+                    "{what} {t} can never be met: only {reachable} countable signers"
+                ));
             }
         }
         if policy.policy_threshold > hosts.len() {
@@ -284,7 +322,24 @@ impl Policy {
             #[cfg(not(feature = "legacy-sshsig"))]
             Some(_) => return perr("[legacy_sshsig] needs a build with the legacy-sshsig feature"),
             #[cfg(feature = "legacy-sshsig")]
-            Some(l) => policy.legacy = Some(crate::legacy::parse_policy_section(&policy, l.until, l.allow.into_iter().map(|a| (a.payload_type, a.subject, a.payload_sha512, a.namespace, a.allowed_signer)).collect())?),
+            Some(l) => {
+                policy.legacy = Some(crate::legacy::parse_policy_section(
+                    &policy,
+                    l.until,
+                    l.allow
+                        .into_iter()
+                        .map(|a| {
+                            (
+                                a.payload_type,
+                                a.subject,
+                                a.payload_sha512,
+                                a.namespace,
+                                a.allowed_signer,
+                            )
+                        })
+                        .collect(),
+                )?)
+            }
         }
 
         Ok(policy)
@@ -323,7 +378,10 @@ impl Policy {
     pub fn describe(&self) -> String {
         let mut by_role: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         for s in &self.signers {
-            by_role.entry(s.role.as_str()).or_default().push(format!("{} on {}", s.id, s.host));
+            by_role
+                .entry(s.role.as_str())
+                .or_default()
+                .push(format!("{} on {}", s.id, s.host));
         }
         let mut out = format!(
             "policy {} version {} (id {})\n  payload threshold {} of {}, policy updates {} of {} hosts, same host counts {}\n",
@@ -333,8 +391,16 @@ impl Policy {
             self.threshold,
             self.signers.len(),
             self.policy_threshold,
-            self.signers.iter().map(|s| &s.host).collect::<BTreeSet<_>>().len(),
-            if self.allow_same_host { "separately" } else { "once" }
+            self.signers
+                .iter()
+                .map(|s| &s.host)
+                .collect::<BTreeSet<_>>()
+                .len(),
+            if self.allow_same_host {
+                "separately"
+            } else {
+                "once"
+            }
         );
         for (role, who) in by_role {
             out.push_str(&format!("  {role}: {}\n", who.join(", ")));
@@ -345,7 +411,11 @@ impl Policy {
                 "  payload {}: {} needed{}\n",
                 p.payload_type,
                 p.threshold,
-                if roles.is_empty() { String::new() } else { format!(", including {}", roles.join(", ")) }
+                if roles.is_empty() {
+                    String::new()
+                } else {
+                    format!(", including {}", roles.join(", "))
+                }
             ));
         }
         out
@@ -370,7 +440,20 @@ pub fn parse_date(s: &str) -> Option<u64> {
         return None;
     }
     let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-    let days_in = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let days_in = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
     if d == 0 || d > *days_in.get((m - 1) as usize)? {
         return None;
     }
@@ -394,7 +477,17 @@ mod tests {
         assert_eq!(parse_date("1970-01-01"), Some(0));
         assert_eq!(parse_date("2027-03-31"), Some(1_806_451_200));
         assert_eq!(parse_date("2028-02-29"), Some(1_835_395_200));
-        for bad in ["2027-02-29", "2027-13-01", "2027-00-10", "2027-1-01", "27-01-01", "2027-01-32", "2027/01/01", "1969-12-31", "+027-01-01"] {
+        for bad in [
+            "2027-02-29",
+            "2027-13-01",
+            "2027-00-10",
+            "2027-1-01",
+            "27-01-01",
+            "2027-01-32",
+            "2027/01/01",
+            "1969-12-31",
+            "+027-01-01",
+        ] {
             assert_eq!(parse_date(bad), None, "{bad}");
         }
     }

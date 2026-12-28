@@ -1,6 +1,11 @@
 //! Policy chain, pin, state and legacy tests (format.md sections 6, 8, 9).
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
 use signet::testutil::*;
 use signet::trust::{PIN_FILE, POLICIES_DIR};
@@ -15,7 +20,9 @@ fn v1() -> String {
 
 /// v2: drop the reviewer, add a second human on a new host (TEST key 4).
 fn v2() -> String {
-    let mut s = format!("signet_policy = 1\nnamespace = \"{NS}\"\nversion = 2\nthreshold = 2\npolicy_threshold = 2\n\n");
+    let mut s = format!(
+        "signet_policy = 1\nnamespace = \"{NS}\"\nversion = 2\nthreshold = 2\npolicy_threshold = 2\n\n"
+    );
     s += &signer_toml("mac", "human", "mac-offline", 1);
     s += &signer_toml("checker", "checker", "dell", 2);
     s += &signer_toml("usb", "human", "usb-token", 4);
@@ -30,7 +37,13 @@ fn expect() -> Expect {
 fn chain(d: &TempDir, v2_signers: &[(&str, u32)]) -> (std::path::PathBuf, std::path::PathBuf) {
     let p1 = Policy::parse(v1().as_bytes()).unwrap();
     let e2 = sign_policy_update(&p1, v2().as_bytes(), v2_signers);
-    install(d.path(), &[(1, v1().into_bytes(), None), (2, v2().into_bytes(), Some(e2))])
+    install(
+        d.path(),
+        &[
+            (1, v1().into_bytes(), None),
+            (2, v2().into_bytes(), Some(e2)),
+        ],
+    )
 }
 
 #[test]
@@ -43,20 +56,53 @@ fn update_signed_by_old_and_new_thresholds_is_accepted() {
     assert_eq!(trust.policy().version, 2);
     // Payloads must now name policy 2; the removed reviewer no longer counts.
     let p2 = trust.policy().clone();
-    let env = sign_payload(&p2, "config", "config.dell", CONFIG, 1, None, &[("mac", 1), ("usb", 4)]);
+    let env = sign_payload(
+        &p2,
+        "config",
+        "config.dell",
+        CONFIG,
+        1,
+        None,
+        &[("mac", 1), ("usb", 4)],
+    );
     assert!(trust.open(&expect(), CONFIG.to_vec(), &env, None).is_ok());
-    let env = sign_payload(&p2, "config", "config.dell", CONFIG, 2, None, &[("mac", 1), ("reviewer", 3)]);
-    assert!(matches!(trust.open(&expect(), CONFIG.to_vec(), &env, None), Err(Error::UnknownSigner(_))));
+    let env = sign_payload(
+        &p2,
+        "config",
+        "config.dell",
+        CONFIG,
+        2,
+        None,
+        &[("mac", 1), ("reviewer", 3)],
+    );
+    assert!(matches!(
+        trust.open(&expect(), CONFIG.to_vec(), &env, None),
+        Err(Error::UnknownSigner(_))
+    ));
     let p1 = Policy::parse(v1().as_bytes()).unwrap();
-    let old = sign_payload(&p1, "config", "config.dell", CONFIG, 3, None, &[("mac", 1), ("checker", 2)]);
-    assert!(matches!(trust.open(&expect(), CONFIG.to_vec(), &old, None), Err(Error::WrongPolicy { .. })));
+    let old = sign_payload(
+        &p1,
+        "config",
+        "config.dell",
+        CONFIG,
+        3,
+        None,
+        &[("mac", 1), ("checker", 2)],
+    );
+    assert!(matches!(
+        trust.open(&expect(), CONFIG.to_vec(), &old, None),
+        Err(Error::WrongPolicy { .. })
+    ));
 }
 
 #[test]
 fn policy_signed_only_by_the_new_keys() {
     let d = TempDir::new("chain-newonly");
     let (t, s) = chain(&d, &[("usb", 4)]);
-    assert!(matches!(Trust::load_for_tests(&t, &s), Err(Error::Trust(_))));
+    assert!(matches!(
+        Trust::load_for_tests(&t, &s),
+        Err(Error::Trust(_))
+    ));
 }
 
 #[test]
@@ -64,7 +110,10 @@ fn policy_update_without_a_human_of_the_old_policy() {
     let d = TempDir::new("chain-nohuman");
     // checker (old, dell) + usb (new only): old side has 1 host and no human.
     let (t, s) = chain(&d, &[("checker", 2), ("usb", 4)]);
-    assert!(matches!(Trust::load_for_tests(&t, &s), Err(Error::Trust(_))));
+    assert!(matches!(
+        Trust::load_for_tests(&t, &s),
+        Err(Error::Trust(_))
+    ));
 }
 
 #[test]
@@ -81,7 +130,10 @@ fn deleting_newer_policy_files_is_a_rollback() {
     Trust::load_for_tests(&t, &s).unwrap();
     std::fs::remove_file(t.join(POLICIES_DIR).join("2.toml")).unwrap();
     std::fs::remove_file(t.join(POLICIES_DIR).join("2.toml.signet")).unwrap();
-    assert!(matches!(Trust::load_for_tests(&t, &s), Err(Error::PolicyRollback { got: 1, have: 2 })));
+    assert!(matches!(
+        Trust::load_for_tests(&t, &s),
+        Err(Error::PolicyRollback { got: 1, have: 2 })
+    ));
 }
 
 #[test]
@@ -89,10 +141,16 @@ fn gap_or_stray_file_rejects() {
     let d = TempDir::new("chain-gap");
     let (t, s) = install(d.path(), &[(1, v1().into_bytes(), None)]);
     std::fs::write(t.join(POLICIES_DIR).join("3.toml"), v2()).unwrap();
-    assert!(matches!(Trust::load_for_tests(&t, &s), Err(Error::Trust(_))));
+    assert!(matches!(
+        Trust::load_for_tests(&t, &s),
+        Err(Error::Trust(_))
+    ));
     std::fs::remove_file(t.join(POLICIES_DIR).join("3.toml")).unwrap();
     std::fs::write(t.join(POLICIES_DIR).join("notes.txt"), "x").unwrap();
-    assert!(matches!(Trust::load_for_tests(&t, &s), Err(Error::Trust(_))));
+    assert!(matches!(
+        Trust::load_for_tests(&t, &s),
+        Err(Error::Trust(_))
+    ));
     std::fs::remove_file(t.join(POLICIES_DIR).join("notes.txt")).unwrap();
     // The pinned version's own envelope is history and ignored.
     std::fs::write(t.join(POLICIES_DIR).join("1.toml.signet"), "x").unwrap();
@@ -104,8 +162,16 @@ fn pin_mismatch_and_bad_pin() {
     let d = TempDir::new("chain-pin");
     let (t, s) = install(d.path(), &[(1, v1().into_bytes(), None)]);
     std::fs::write(t.join(POLICIES_DIR).join("1.toml"), v1() + "# edited\n").unwrap();
-    assert!(matches!(Trust::load_for_tests(&t, &s), Err(Error::Trust(_))));
-    for bad in ["signet-pin-v1 1 abc\n", "signet-pin-v1 01 00\n", "", "signet-pin-v1 1 x"] {
+    assert!(matches!(
+        Trust::load_for_tests(&t, &s),
+        Err(Error::Trust(_))
+    ));
+    for bad in [
+        "signet-pin-v1 1 abc\n",
+        "signet-pin-v1 01 00\n",
+        "",
+        "signet-pin-v1 1 x",
+    ] {
         assert!(signet::parse_pin(bad.as_bytes()).is_err(), "{bad:?}");
     }
     std::fs::write(t.join(PIN_FILE), "nonsense\n").unwrap();
@@ -116,14 +182,28 @@ fn pin_mismatch_and_bad_pin() {
 fn signer_cannot_change_key_under_the_same_id() {
     let d = TempDir::new("chain-rekey");
     let p1 = Policy::parse(v1().as_bytes()).unwrap();
-    let mut bad = format!("signet_policy = 1\nnamespace = \"{NS}\"\nversion = 2\nthreshold = 2\npolicy_threshold = 2\n\n");
+    let mut bad = format!(
+        "signet_policy = 1\nnamespace = \"{NS}\"\nversion = 2\nthreshold = 2\npolicy_threshold = 2\n\n"
+    );
     bad += &signer_toml("mac", "human", "mac-offline", 5); // new key, same id
     bad += &signer_toml("checker", "checker", "dell", 2);
     bad += &signer_toml("usb", "human", "usb-token", 4);
     bad += "[[payload]]\ntype = \"config\"\n";
-    let e2 = sign_policy_update(&p1, bad.as_bytes(), &[("checker", 2), ("mac", 1), ("usb", 4)]);
-    let (t, s) = install(d.path(), &[(1, v1().into_bytes(), None), (2, bad.into_bytes(), Some(e2))]);
-    assert!(matches!(Trust::load_for_tests(&t, &s), Err(Error::Trust(m)) if m.contains("changes key")));
+    let e2 = sign_policy_update(
+        &p1,
+        bad.as_bytes(),
+        &[("checker", 2), ("mac", 1), ("usb", 4)],
+    );
+    let (t, s) = install(
+        d.path(),
+        &[
+            (1, v1().into_bytes(), None),
+            (2, bad.into_bytes(), Some(e2)),
+        ],
+    );
+    assert!(
+        matches!(Trust::load_for_tests(&t, &s), Err(Error::Trust(m)) if m.contains("changes key"))
+    );
 }
 
 #[test]
@@ -131,7 +211,10 @@ fn missing_state_rejects() {
     let d = TempDir::new("chain-nostate");
     let (t, s) = install(d.path(), &[(1, v1().into_bytes(), None)]);
     std::fs::remove_file(s.join("signet.state")).unwrap();
-    assert!(matches!(Trust::load_for_tests(&t, &s), Err(Error::State(_))));
+    assert!(matches!(
+        Trust::load_for_tests(&t, &s),
+        Err(Error::State(_))
+    ));
 }
 
 #[test]
@@ -144,12 +227,72 @@ fn running_verifier_notices_a_newer_policy() {
     std::fs::write(t.join(POLICIES_DIR).join("2.toml"), v2()).unwrap();
     std::fs::write(
         t.join(POLICIES_DIR).join("2.toml.signet"),
-        sign_policy_update(&p1, v2().as_bytes(), &[("mac", 1), ("checker", 2), ("usb", 4)]),
+        sign_policy_update(
+            &p1,
+            v2().as_bytes(),
+            &[("mac", 1), ("checker", 2), ("usb", 4)],
+        ),
     )
     .unwrap();
     Trust::load_for_tests(&t, &s).unwrap();
-    let env = sign_payload(&p1, "config", "config.dell", CONFIG, 1, None, &[("mac", 1), ("reviewer", 3)]);
-    assert!(matches!(old.open(&expect(), CONFIG.to_vec(), &env, None), Err(Error::PolicyChanged(2))));
+    let env = sign_payload(
+        &p1,
+        "config",
+        "config.dell",
+        CONFIG,
+        1,
+        None,
+        &[("mac", 1), ("reviewer", 3)],
+    );
+    assert!(matches!(
+        old.open(&expect(), CONFIG.to_vec(), &env, None),
+        Err(Error::PolicyChanged(2))
+    ));
+}
+
+#[test]
+fn a_new_policy_file_stops_a_running_verifier_before_anyone_reloads() {
+    let d = TempDir::new("chain-live");
+    let (t, s) = install(d.path(), &[(1, v1().into_bytes(), None)]);
+    let trust = Trust::load_for_tests(&t, &s).unwrap();
+    let p1 = trust.policy().clone();
+    std::fs::write(t.join(POLICIES_DIR).join("2.toml"), v2()).unwrap();
+    let env = sign_payload(
+        &p1,
+        "config",
+        "config.dell",
+        CONFIG,
+        1,
+        None,
+        &[("mac", 1), ("reviewer", 3)],
+    );
+    assert!(matches!(
+        trust.open(&expect(), CONFIG.to_vec(), &env, None),
+        Err(Error::PolicyChanged(2))
+    ));
+    // A moved pin does the same.
+    std::fs::remove_file(t.join(POLICIES_DIR).join("2.toml")).unwrap();
+    std::fs::write(t.join(PIN_FILE), signet::render_pin(1, &[0; 32])).unwrap();
+    assert!(matches!(
+        trust.open(&expect(), CONFIG.to_vec(), &env, None),
+        Err(Error::PolicyChanged(1))
+    ));
+}
+
+#[test]
+fn trailing_slash_and_dot_dot_paths_are_refused() {
+    let d = TempDir::new("chain-paths");
+    let (t, s) = install(d.path(), &[(1, v1().into_bytes(), None)]);
+    let slash = std::path::PathBuf::from(format!("{}/", t.display()));
+    assert!(matches!(
+        Trust::load_for_tests(&slash, &s),
+        Err(Error::Permissions { .. })
+    ));
+    let dots = t.join("..").join("trust");
+    assert!(matches!(
+        Trust::load_for_tests(&dots, &s),
+        Err(Error::Permissions { .. })
+    ));
 }
 
 #[test]
@@ -157,7 +300,10 @@ fn release_load_refuses_a_world_writable_ancestor() {
     // The temp dir sits under /tmp (mode 1777), so the ancestor check fails.
     let d = TempDir::new("chain-perms");
     let (t, s) = install(d.path(), &[(1, v1().into_bytes(), None)]);
-    assert!(matches!(Trust::load(&t, &s), Err(Error::Permissions { .. })));
+    assert!(matches!(
+        Trust::load(&t, &s),
+        Err(Error::Permissions { .. })
+    ));
 }
 
 #[test]
@@ -169,8 +315,14 @@ fn policy_rules() {
         base.replace("signet_policy = 1", "signet_policy = 2"),
         base.clone() + "surprise = true\n",
         base.replace("role = \"checker\"", "role = \"admin\""),
-        base.replace("scheme = \"mldsa65-ed25519-sha512\"", "scheme = \"ed25519\""),
-        base.replace("[[payload]]\ntype = \"config\"", "[[payload]]\ntype = \"signet-x\""),
+        base.replace(
+            "scheme = \"mldsa65-ed25519-sha512\"",
+            "scheme = \"ed25519\"",
+        ),
+        base.replace(
+            "[[payload]]\ntype = \"config\"",
+            "[[payload]]\ntype = \"signet-x\"",
+        ),
         format!("\u{feff}{base}"),
         base.replace("role = \"human\"", "role = \"checker\""),
         base.replace("version = 1", "version = 0"),
@@ -181,7 +333,9 @@ fn policy_rules() {
     }
     // A threshold that hosts can never meet: two Dell signers, threshold 3.
     let unreachable = base.replace("threshold = 2\npolicy", "threshold = 3\npolicy");
-    assert!(matches!(Policy::parse(unreachable.as_bytes()), Err(Error::Policy(m)) if m.contains("never be met")));
+    assert!(
+        matches!(Policy::parse(unreachable.as_bytes()), Err(Error::Policy(m)) if m.contains("never be met"))
+    );
     assert!(Policy::parse(base.as_bytes()).is_ok());
 }
 
@@ -218,7 +372,9 @@ NTUxOQAAAEBPEav+tMGNnox4MuzM7rlHyVBajCn8B0kAyiOWwPKprNsG3i6X+voz/WCSik
     fn listed_bytes_accepted_before_the_date() {
         let d = TempDir::new("legacy-ok");
         let t = setup(&d);
-        let v = t.open_legacy(&expect(), MSG.to_vec(), SIG, UNTIL - 1).unwrap();
+        let v = t
+            .open_legacy(&expect(), MSG.to_vec(), SIG, UNTIL - 1)
+            .unwrap();
         assert!(v.legacy && v.generation.is_none());
     }
 
@@ -226,7 +382,10 @@ NTUxOQAAAEBPEav+tMGNnox4MuzM7rlHyVBajCn8B0kAyiOWwPKprNsG3i6X+voz/WCSik
     fn other_bytes_refused_even_if_signed() {
         let d = TempDir::new("legacy-other");
         let t = setup(&d);
-        assert!(t.open_legacy(&expect(), b"testing2".to_vec(), SIG, UNTIL - 1).is_err());
+        assert!(
+            t.open_legacy(&expect(), b"testing2".to_vec(), SIG, UNTIL - 1)
+                .is_err()
+        );
     }
 
     #[test]
@@ -235,16 +394,29 @@ NTUxOQAAAEBPEav+tMGNnox4MuzM7rlHyVBajCn8B0kAyiOWwPKprNsG3i6X+voz/WCSik
         let t = setup(&d);
         assert!(t.open_legacy(&expect(), MSG.to_vec(), SIG, UNTIL).is_err());
         // Moving the clock back doesn't reopen it.
-        assert!(matches!(t.open_legacy(&expect(), MSG.to_vec(), SIG, UNTIL - 100), Err(Error::Legacy(m)) if m.contains("closed")));
+        assert!(
+            matches!(t.open_legacy(&expect(), MSG.to_vec(), SIG, UNTIL - 100), Err(Error::Legacy(m)) if m.contains("closed"))
+        );
     }
 
     #[test]
     fn first_signet_acceptance_closes_the_legacy_path() {
         let d = TempDir::new("legacy-closed");
         let t = setup(&d);
-        let env = sign_payload(t.policy(), "config", "config.dell", CONFIG, 1, None, &[("mac", 1), ("checker", 2)]);
+        let env = sign_payload(
+            t.policy(),
+            "config",
+            "config.dell",
+            CONFIG,
+            1,
+            None,
+            &[("mac", 1), ("checker", 2)],
+        );
         t.open(&expect(), CONFIG.to_vec(), &env, None).unwrap();
-        assert!(t.open_legacy(&expect(), MSG.to_vec(), SIG, UNTIL - 1).is_err());
+        assert!(
+            t.open_legacy(&expect(), MSG.to_vec(), SIG, UNTIL - 1)
+                .is_err()
+        );
     }
 
     #[test]

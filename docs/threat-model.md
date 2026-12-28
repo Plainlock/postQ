@@ -115,7 +115,13 @@ this tool, for this kind of file, not older than what was already accepted".
   reverse.
 - The Mac's macOS version and toolchain have not been confirmed from here.
 - No known-answer tests from NIST ACVP files are bundled; ML-DSA KATs come
-  from Wycheproof's seeded vectors and RFC 10073's published vectors.
+  from Wycheproof's seeded vectors and RFC 10073's published vectors. The
+  RFC vectors were copied from a third-party crate's copy, not fetched from
+  the IETF repository (the network here doesn't reach it); two independent
+  ML-DSA implementations agreeing on them is the check.
+- The signing CLI reads the typed confirmation from standard input, so a
+  script on the Mac could type it. It stops a mistake, not the Mac's own
+  operator.
 - Rollback protection assumes the account that can write a tool's config
   files is neither the service's own account nor root. The verifier checks
   that the state belongs to the service and the trust directory (and every

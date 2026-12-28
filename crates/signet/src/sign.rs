@@ -33,10 +33,19 @@ pub fn statement_for(
 /// Add `signer`'s signature over the envelope's statement. Refuses if the
 /// key isn't that signer's key in `policy`, so a wrong key file is caught
 /// before anything is written.
-pub fn add_signature(env: &mut Envelope, policy: &Policy, signer: &Name, sk: &SecretKey) -> Result<()> {
-    let s = policy.signer(signer).ok_or_else(|| Error::Sign(format!("{signer} isn't a signer in this policy")))?;
+pub fn add_signature(
+    env: &mut Envelope,
+    policy: &Policy,
+    signer: &Name,
+    sk: &SecretKey,
+) -> Result<()> {
+    let s = policy
+        .signer(signer)
+        .ok_or_else(|| Error::Sign(format!("{signer} isn't a signer in this policy")))?;
     if sk.public_key()? != s.key {
-        return Err(Error::Sign(format!("this key isn't {signer}'s key in the policy")));
+        return Err(Error::Sign(format!(
+            "this key isn't {signer}'s key in the policy"
+        )));
     }
     add_signature_unchecked(env, signer, sk)
 }
@@ -45,5 +54,9 @@ pub fn add_signature(env: &mut Envelope, policy: &Policy, signer: &Name, sk: &Se
 /// policy updates, where the signer may be in the new policy only.
 pub fn add_signature_unchecked(env: &mut Envelope, signer: &Name, sk: &SecretKey) -> Result<()> {
     let signature = sk.sign(&env.statement_bytes, SIGNET_CTX)?;
-    env.insert(Entry { signer: signer.clone(), scheme: SCHEME_MLDSA65_ED25519, signature })
+    env.insert(Entry {
+        signer: signer.clone(),
+        scheme: SCHEME_MLDSA65_ED25519,
+        signature,
+    })
 }

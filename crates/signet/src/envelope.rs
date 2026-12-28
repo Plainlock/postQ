@@ -10,7 +10,8 @@ pub const MAX_SIGNATURES: usize = 16;
 /// Reject anything larger before reading further.
 pub const MAX_FILE: usize = 65_536;
 /// Largest envelope that can be valid (for documentation and tests).
-pub const MAX_VALID: usize = 18 + 4 + statement::MAX_LEN + 1 + MAX_SIGNATURES * (1 + 64 + 2 + 2 + SIG_LEN);
+pub const MAX_VALID: usize =
+    18 + 4 + statement::MAX_LEN + 1 + MAX_SIGNATURES * (1 + 64 + 2 + 2 + SIG_LEN);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -31,7 +32,11 @@ pub struct Envelope {
 impl Envelope {
     pub fn decode(b: &[u8]) -> Result<Envelope> {
         if b.len() > MAX_FILE {
-            return Err(Error::TooLarge { what: "envelope", got: b.len() as u64, max: MAX_FILE as u64 });
+            return Err(Error::TooLarge {
+                what: "envelope",
+                got: b.len() as u64,
+                max: MAX_FILE as u64,
+            });
         }
         let mut r = Reader::new(b, "envelope");
         r.magic(MAGIC)?;
@@ -60,12 +65,23 @@ impl Envelope {
             if let Some(prev) = entries.last()
                 && prev.signer >= signer
             {
-                return malformed("envelope", "signers must be strictly ordered by name (duplicate or out of order)");
+                return malformed(
+                    "envelope",
+                    "signers must be strictly ordered by name (duplicate or out of order)",
+                );
             }
-            entries.push(Entry { signer, scheme, signature });
+            entries.push(Entry {
+                signer,
+                scheme,
+                signature,
+            });
         }
         r.finish()?;
-        Ok(Envelope { statement_bytes, statement, entries })
+        Ok(Envelope {
+            statement_bytes,
+            statement,
+            entries,
+        })
     }
 
     pub fn encode(&self) -> Result<Vec<u8>> {
@@ -89,17 +105,29 @@ impl Envelope {
     /// Start an envelope for a statement (no signatures yet; `encode` refuses
     /// until one is added).
     pub fn new(statement: Statement) -> Envelope {
-        Envelope { statement_bytes: statement.encode(), statement, entries: Vec::new() }
+        Envelope {
+            statement_bytes: statement.encode(),
+            statement,
+            entries: Vec::new(),
+        }
     }
 
     /// Insert a signature keeping the name order. A second signature from the
     /// same signer is an error, never a replacement.
     pub fn insert(&mut self, entry: Entry) -> Result<()> {
-        match self.entries.binary_search_by(|e| e.signer.cmp(&entry.signer)) {
-            Ok(_) => Err(Error::Sign(format!("{} has already signed this envelope", entry.signer))),
+        match self
+            .entries
+            .binary_search_by(|e| e.signer.cmp(&entry.signer))
+        {
+            Ok(_) => Err(Error::Sign(format!(
+                "{} has already signed this envelope",
+                entry.signer
+            ))),
             Err(at) => {
                 if self.entries.len() >= MAX_SIGNATURES {
-                    return Err(Error::Sign("an envelope holds at most 16 signatures".into()));
+                    return Err(Error::Sign(
+                        "an envelope holds at most 16 signatures".into(),
+                    ));
                 }
                 self.entries.insert(at, entry);
                 Ok(())
@@ -114,7 +142,11 @@ mod tests {
     use crate::statement::tests::sample;
 
     fn entry(name: &str) -> Entry {
-        Entry { signer: Name::new(name).unwrap(), scheme: SCHEME_MLDSA65_ED25519, signature: vec![1; SIG_LEN] }
+        Entry {
+            signer: Name::new(name).unwrap(),
+            scheme: SCHEME_MLDSA65_ED25519,
+            signature: vec![1; SIG_LEN],
+        }
     }
 
     fn env(names: &[&str]) -> Envelope {
@@ -200,6 +232,9 @@ mod tests {
         assert!(Envelope::decode(&b).is_err());
         // oversize file
         let big = vec![0u8; MAX_FILE + 1];
-        assert!(matches!(Envelope::decode(&big), Err(Error::TooLarge { .. })));
+        assert!(matches!(
+            Envelope::decode(&big),
+            Err(Error::TooLarge { .. })
+        ));
     }
 }

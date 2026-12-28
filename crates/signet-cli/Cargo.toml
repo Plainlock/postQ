@@ -20,6 +20,11 @@ legacy-sshsig = ["signet/legacy-sshsig"]
 [dependencies]
 signet = { path = "../signet", default-features = false, features = ["keyfile"] }
 rpassword = "7"
+base64 = "0.22"
+zeroize = "1"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+signet = { path = "../signet", default-features = false, features = ["aws-lc", "keyfile", "test-util"] }

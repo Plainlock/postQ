@@ -8,10 +8,19 @@ use std::path::PathBuf;
 pub enum Error {
     // ---- encoding ----
     #[error("malformed {what}: {why}")]
-    Malformed { what: &'static str, why: &'static str },
+    Malformed {
+        what: &'static str,
+        why: &'static str,
+    },
     #[error("{what} is {got} bytes; the limit is {max}")]
-    TooLarge { what: &'static str, got: u64, max: u64 },
-    #[error("invalid identifier {0:?}: use 1 to 64 of a-z 0-9 . _ - starting with a letter or digit")]
+    TooLarge {
+        what: &'static str,
+        got: u64,
+        max: u64,
+    },
+    #[error(
+        "invalid identifier {0:?}: use 1 to 64 of a-z 0-9 . _ - starting with a letter or digit"
+    )]
     BadName(String),
 
     // ---- policy ----
@@ -24,7 +33,10 @@ pub enum Error {
     #[error("{path}: {why}")]
     Permissions { path: PathBuf, why: String },
     #[error("can't read {path}: {source}")]
-    Io { path: PathBuf, source: std::io::Error },
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
 
     // ---- verification ----
     #[error("signed for namespace {got:?}, expected {expected:?}")]
@@ -35,7 +47,9 @@ pub enum Error {
     WrongSubject { got: String, expected: String },
     #[error("payload type {0:?} isn't declared in the policy")]
     UndeclaredPayloadType(String),
-    #[error("signed under a different policy (the statement names {got}, the trusted policy is {expected})")]
+    #[error(
+        "signed under a different policy (the statement names {got}, the trusted policy is {expected})"
+    )]
     WrongPolicy { got: String, expected: String },
     #[error("the statement has an expiry, so a clock is required")]
     ClockRequired,
