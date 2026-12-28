@@ -58,11 +58,26 @@ produced it. Times are UTC.
 
 ## Not done / not run
 
-- The macOS signer build has never run (CI job written, runner label
-  `macos-15-intel` unconfirmed). The Mac's macOS version is unknown.
 - No ACVP files bundled (Wycheproof and RFC vectors instead).
-- MSRV job (1.89) written, not run here (local toolchain is 1.100).
 - No independent human review, no audit.
+- CI (GitHub Actions) on 264c43b and 2decc0a: msrv (1.89), test, deny,
+  fuzz-smoke and macos-signer all passed. The macOS job builds on the
+  `macos-15-intel` runner; whether that binary runs on the Mac's own macOS
+  version is unknown until it is tried there.
+
+## API freeze
+
+The API is frozen at commit `264c43b6bca7c94a76424888cc9cd5c34b300d6b`.
+The tag `signet-api-v1` couldn't be pushed from the session that built it
+(tag pushes were refused), so Shepherd, Countersign and Argus1 pin that
+commit by `rev`. Pushing the tag on that commit is the owner's step and
+changes nothing for them.
+
+## Users
+
+- Shepherd: Plainlock/Shepherd PR 1 (rules and signed unfreeze tokens).
+- Countersign: Plainlock/countersign PR 1 (config, audit checkpoints).
+- Argus1: signed skill bundles (private repo, PR 42).
 
 ## Open questions for the owner
 
@@ -72,5 +87,5 @@ produced it. Times are UTC.
 
 ## Exact next step
 
-Freeze the API with tag `signet-api-v1` on the reviewed commit, then
-Deliverable B (Shepherd) and C (Countersign), pinned to that commit.
+Owner: read PR 1, push the tag on 264c43b if wanted, merge. Then the key
+ceremony (docs/ceremony.md) on the Mac.
