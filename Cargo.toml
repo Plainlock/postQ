@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = ["crates/signet", "crates/signet-cli"]
+exclude = ["fuzz"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.89"
+publish = false
+repository = "https://github.com/Plainlock/postQ"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1

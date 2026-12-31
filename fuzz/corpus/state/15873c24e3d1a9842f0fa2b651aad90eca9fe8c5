@@ -1,0 +1,4 @@
+signet-state-v1
+policy fuzz 1 ababababababababababababababababab1babababababababababababababab
+gen fuzz config x 6 cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd
+legacy-closed fuzz config x
